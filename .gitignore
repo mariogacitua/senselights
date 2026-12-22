@@ -1,0 +1,8 @@
+.DS_Store
+referencia/
+node_modules/
+.claude/
+*.wav
+*.mp3
+*.mp4
+*.mov

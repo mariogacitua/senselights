@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="es-CL">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SenseLights · D3LAHZ</title>
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header>
+  <div class="brand">SENSE<b>LIGHTS</b></div>
+  <nav id="tabs" role="tablist">
+    <button role="tab" data-tab="visuales">Visuales</button>
+    <button role="tab" data-tab="luces">Luces</button>
+    <button role="tab" data-tab="config">Audio y DMX</button>
+  </nav>
+  <div class="status">
+    <span id="srcName">Sin audio</span>
+    <span class="meter mini"><i id="miniLvl"></i></span>
+    <button id="btnListen" class="primary">Escuchar</button>
+  </div>
+</header>
+
+<main>
+<section id="tab-luces" class="tab">
+  <div class="col-main">
+    <div class="stage">
+      <canvas id="emu" aria-label="Emulador de la luz"></canvas>
+      <div class="hud">
+        <span id="beatDot" class="dot"></span>
+        <span class="bpm"><b id="bpm">–</b> BPM</span>
+        <span id="section" class="chip">silencio</span>
+        <span id="styleNow" class="chip soft"></span>
+      </div>
+      <div id="flags" class="flags"></div>
+    </div>
+    <canvas id="timeline" aria-label="Lo que ha pasado en los últimos 3 minutos"></canvas>
+    <div class="legend" id="legend"></div>
+
+    <div class="panel canales">
+      <div class="panel-head">
+        <h2>Canales DMX · 17CH · dirección A001</h2>
+        <button id="btnRelease" class="ghost">Soltar todos</button>
+      </div>
+      <p class="hint">Mueve un control para tomar ese canal a mano y probar sin la luz. El resto sigue en automático.</p>
+      <div id="channels"></div>
+    </div>
+  </div>
+
+  <aside class="col-side">
+    <div class="pads">
+      <button id="btnStrobe" class="pad">Estrobo<small>mantener · S</small></button>
+      <button id="btnBlackout" class="pad">Blackout<small>B</small></button>
+      <button id="btnFreeze" class="pad">Congelar<small>C</small></button>
+      <button id="btnTap" class="pad">Tap<small>T</small></button>
+    </div>
+
+    <div class="panel">
+      <h2>Estilo</h2>
+      <div id="styles" class="chips"></div>
+      <h2>Paleta</h2>
+      <div id="palettes" class="chips"></div>
+    </div>
+
+    <div class="panel">
+      <label>Intensidad general <output id="oMaster"></output><input id="master" type="range" min="0" max="100"></label>
+      <label>Velocidad de movimiento <output id="oMove"></output><input id="move" type="range" min="25" max="200"></label>
+      <label>Velocidad del estrobo manual <output id="oStrobe"></output><input id="strobeSpeed" type="range" min="130" max="255"></label>
+      <label>Centro del giro <output id="oPan"></output><input id="panHome" type="range" min="0" max="255"></label>
+      <label>Adelantar las luces <output id="oLead"></output><input id="lead" type="range" min="0" max="150"></label>
+    </div>
+
+    <div class="panel">
+      <h2>Tú sabes lo que viene</h2>
+      <div class="chips">
+        <button data-force="break">Break</button>
+        <button data-force="subida">Subida</button>
+        <button data-force="drop">Drop <small>D</small></button>
+        <button id="btnNew">Tema nuevo <small>N</small></button>
+        <button id="btnAutoBpm" hidden>BPM automático</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head"><h2>Escenas</h2><button id="btnSave" class="ghost">Guardar lo que se ve</button></div>
+      <div id="scenes" class="scenes"></div>
+    </div>
+  </aside>
+</section>
+
+<section id="tab-visuales" class="tab">
+  <div class="panel narrow">
+    <h2>Visuales</h2>
+    <p>Las visuales se suman aquí en la etapa 3, usando el mismo análisis de audio que las luces. Mientras tanto siguen funcionando igual en su app de siempre.</p>
+  </div>
+</section>
+
+<section id="tab-config" class="tab">
+  <div class="panel narrow">
+    <h2>Entrada de audio</h2>
+    <div class="row"><select id="device"></select><button id="btnDevices" class="ghost">Buscar entradas</button></div>
+    <div class="meter big"><i id="bigLvl"></i><u id="peakMark"></u></div>
+    <div class="row"><b id="lvlDb">–</b><span id="lvlHint" class="hint">Apreta "Escuchar" para ver si llega señal.</span></div>
+    <div class="bands">
+      <span>Graves<i class="meter"><i id="bBass"></i></i></span>
+      <span>Medios<i class="meter"><i id="bMid"></i></i></span>
+      <span>Agudos<i class="meter"><i id="bHigh"></i></i></span>
+    </div>
+    <h3>Para probar sin conectar nada</h3>
+    <div class="row">
+      <button id="btnDemo">Tema de prueba</button>
+      <label class="file">Abrir un tema…<input id="file" type="file" accept="audio/*"></label>
+      <button id="btnStop" class="ghost">Detener</button>
+    </div>
+    <label class="check"><input id="flashes" type="checkbox" checked> Mostrar el estrobo parpadeando en pantalla</label>
+  </div>
+
+  <div class="panel narrow">
+    <h2>Salida DMX</h2>
+    <p>La salida a la luz real llega en la etapa 2: primero tu RY-AI2 por Bluetooth y después interfaces Enttec por USB. Por ahora todo se ve en el emulador.</p>
+  </div>
+
+  <div class="panel narrow">
+    <h2>El día de la fecha: audio</h2>
+    <ol>
+      <li>Del mixer o controladora, usa la salida <b>Master REC</b> (o Booth). La Master principal déjala para los parlantes.</li>
+      <li>Conéctala a la <b>entrada de línea</b> de una tarjeta de sonido USB (la entrada de audífonos o micrófono del notebook satura con nivel de línea).</li>
+      <li>Aquí arriba elige esa tarjeta y apreta "Escuchar".</li>
+      <li>Con el tema fuerte sonando, la barra debe quedar en verde, con picos entre −12 y −6 dB. Si llega a rojo, baja el volumen de esa salida.</li>
+    </ol>
+  </div>
+
+  <div class="panel narrow">
+    <h2>Llevar tu configuración a otro computador</h2>
+    <p class="hint">Se guarda sola en este navegador: controles y escenas.</p>
+    <div class="row">
+      <button id="btnExport">Exportar archivo</button>
+      <label class="file">Importar archivo…<input id="import" type="file" accept="application/json,.json"></label>
+    </div>
+  </div>
+</section>
+</main>
+<div id="toast" role="status"></div>
+<script type="module" src="src/ui/app.js"></script>
+</body>
+</html>
