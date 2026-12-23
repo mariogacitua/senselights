@@ -22,6 +22,13 @@ export function buildFrame(channels, code, address = 1) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** Abierta desde este computador con tools/servidor.py, la app puede usar su puente en vez del Bluetooth del navegador. */
+const isLocal = () => typeof location !== 'undefined' && ['127.0.0.1', 'localhost'].includes(location.hostname);
+async function bridgeAvailable() {
+  if (!isLocal()) return false;
+  try { return (await (await fetch('luz/estado')).json()).disponible; } catch { return false; }
+}
+
 export class RyOutput {
   constructor({ onStatus } = {}) {
     this.onStatus = onStatus ?? (() => {});
@@ -34,10 +41,11 @@ export class RyOutput {
     this.sent = 0;
   }
 
-  static get supported() { return typeof navigator !== 'undefined' && !!navigator.bluetooth; }
+  static get supported() { return isLocal() || (typeof navigator !== 'undefined' && !!navigator.bluetooth); }
   get connected() { return !!this.char; }
 
   async connect() {
+    if (await bridgeAvailable()) return this.openBridge();
     const device = await navigator.bluetooth.requestDevice({ filters: [{ namePrefix: 'RY-' }], optionalServices: [SERVICE] });
     if (this.device !== device) {
       this.device?.removeEventListener('gattserverdisconnected', this.lost);
@@ -47,6 +55,23 @@ export class RyOutput {
     }
     this.wanted = true;
     await this.open();
+  }
+
+  async openBridge() {
+    this.wanted = true;
+    this.onStatus('conectando');
+    const res = await fetch('luz/conectar', { method: 'POST', body: buildFrame(new Uint8Array(32), 1, this.address) });
+    if (!res.ok) throw new Error((await res.text()) || 'el puente no respondió');
+    this.char = {
+      bridge: true,
+      writeValueWithoutResponse: async (frame) => {
+        const sent = await fetch('luz/trama', { method: 'POST', body: frame }).catch(() => null);
+        if (sent?.ok) return;
+        if (this.wanted) { this.wanted = false; this.char = null; this.onStatus('perdido'); }
+        throw new Error('puente');
+      },
+    };
+    this.onStatus('conectado');
   }
 
   async open() {
@@ -86,7 +111,9 @@ export class RyOutput {
     this.wanted = false;
     const char = this.char;
     this.char = null;
-    if (char) {
+    if (char?.bridge) {
+      await fetch('luz/desconectar', { method: 'POST' }).catch(() => {});
+    } else if (char) {
       try {
         await sleep(90);
         this.code = (this.code + 1) % 256;

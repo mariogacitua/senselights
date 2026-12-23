@@ -11,7 +11,7 @@ Teclas en la pestaña Luces: `S` estrobo (mantener) · `B` blackout · `C` conge
 ## Estado
 - [x] Etapa 1: audio, motor de luces, emulador, controles en vivo.
 - [x] Modos de 17 y 31 canales medidos con la cámara contra el equipo real.
-- [x] Salida real por RY-AI2 (Bluetooth). **La salida desde la app aún no se prueba con la luz** (las tramas son las mismas que sí funcionan desde Python).
+- [x] Salida real por RY-AI2: con el puente local (probado con la luz) o con el Bluetooth del navegador (en la web; aún sin lograr que Chrome vea el dongle en este Mac).
 - [ ] Enttec DMX USB Pro / Open DMX por USB.
 - [ ] Etapa 3: visuales en la misma página.
 
