@@ -69,7 +69,7 @@ test('congelar mantiene la escena aunque siga la música', () => {
   const { eng } = run(143);
   const before = Array.from(eng.frame());
   eng.live.freeze = true;
-  eng.auto.fill(9);
+  eng.intent = { ...eng.intent, pan: 9, dim: 9 };
   eng.apply();
   assert.deepEqual(Array.from(eng.output), before);
 });

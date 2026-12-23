@@ -2,7 +2,9 @@ import { AudioInput } from '../audio/capture.js';
 import { Engine } from '../show/engine.js';
 import { PALETTES, STYLES } from '../show/looks.js';
 import { Emulator } from '../emulator/emulator.js';
-import { CHANNELS, CH, COLORS, describe } from '../fixture/piratesix.js';
+import { COLORS, MODES } from '../fixture/piratesix.js';
+import { RyOutput, ticker } from '../salida/ry.js';
+import { setupCalibration } from './calibrar.js';
 import * as store from './store.js';
 
 const $ = (id) => document.getElementById(id);
@@ -181,27 +183,34 @@ addEventListener('keyup', (e) => e.key.toLowerCase() === 's' && strobe(false));
 addEventListener('blur', () => strobe(false));
 
 // ---- canales ----
-const rows = CHANNELS.map((name, i) => {
-  const locked = i === CH.macro || i === CH.reset;
-  const input = el('input', { type: 'range', min: 0, max: 255, value: 0, disabled: locked, ariaLabel: name });
-  const v = el('span', { className: 'v' }), m = el('span', { className: 'm' });
-  const free = el('button', { textContent: '↺', title: 'Volver a automático' });
-  const row = el('div', { className: `ch${locked ? ' locked' : ''}` }, el('span', { className: 'n', textContent: i + 1 }), el('span', { className: 'nm', textContent: name }), input, v, m, free);
-  input.oninput = () => { engine.manual[i] = +input.value; row.classList.add('manual'); };
-  free.onclick = () => { delete engine.manual[i]; row.classList.remove('manual'); };
-  return { row, input, v, m };
-});
-$('channels').append(...rows.map((r) => r.row));
+let rows = [];
+function buildChannels() {
+  const M = engine.mode;
+  rows = M.names.map((name, i) => {
+    const locked = i === M.ch.macro || i === M.ch.reset;
+    const input = el('input', { type: 'range', min: 0, max: 255, value: 0, disabled: locked, ariaLabel: name });
+    const v = el('span', { className: 'v' }), m = el('span', { className: 'm' });
+    const free = el('button', { textContent: '↺', title: 'Volver a automático' });
+    const row = el('div', { className: `ch${locked ? ' locked' : ''}` }, el('span', { className: 'n', textContent: i + 1 }), el('span', { className: 'nm', textContent: name }), input, v, m, free);
+    input.oninput = () => { engine.manual[i] = +input.value; row.classList.add('manual'); };
+    free.onclick = () => { delete engine.manual[i]; row.classList.remove('manual'); };
+    return { row, input, v, m };
+  });
+  $('channels').replaceChildren(...rows.map((r) => r.row));
+  $('chTitle').textContent = `Canales DMX · ${M.id}CH · dirección A${String(state.address).padStart(3, '0')}`;
+}
 $('btnRelease').onclick = () => { engine.manual = {}; rows.forEach((r) => r.row.classList.remove('manual')); };
 
-// ---- escenas ----
+// ---- escenas (cada una pertenece a un modo DMX) ----
 let activeScene = null;
+function releaseScene() { activeScene = null; engine.scene = null; }
 function paintScenes() {
-  $('scenes').replaceChildren(...(state.scenes.length ? state.scenes.map((s, i) => {
-    const go = el('button', { textContent: s.name, className: activeScene === i ? 'on' : '' });
+  const mine = state.scenes.filter((s) => s.values.length === engine.mode.names.length);
+  $('scenes').replaceChildren(...(mine.length ? mine.map((s) => {
+    const go = el('button', { textContent: s.name, className: activeScene === s ? 'on' : '' });
     go.onclick = () => {
-      activeScene = activeScene === i ? null : i;
-      engine.scene = activeScene === null ? null : Uint8Array.from(s.values);
+      activeScene = activeScene === s ? null : s;
+      engine.scene = activeScene ? Uint8Array.from(s.values) : null;
       paintScenes();
     };
     const rename = el('button', { textContent: '✎', className: 'ghost', title: 'Cambiar nombre' });
@@ -209,15 +218,60 @@ function paintScenes() {
     const del = el('button', { textContent: '✕', className: 'ghost', title: 'Borrar' });
     del.onclick = () => {
       if (!confirm(`¿Borrar la escena "${s.name}"?`)) return;
-      state.scenes.splice(i, 1); activeScene = null; engine.scene = null; persist(); paintScenes();
+      state.scenes.splice(state.scenes.indexOf(s), 1); releaseScene(); persist(); paintScenes();
     };
     return el('div', { className: 'scene' }, go, rename, del);
-  }) : [el('p', { className: 'hint', textContent: 'Todavía no hay escenas. Apreta una para sostenerla y de nuevo para volver al automático.' })]));
+  }) : [el('p', { className: 'hint', textContent: 'No hay escenas en este modo. Apreta una para sostenerla y de nuevo para volver al automático.' })]));
 }
 $('btnSave').onclick = () => {
   state.scenes.push({ name: `Escena ${state.scenes.length + 1}`, values: Array.from(engine.frame()) });
   persist(); paintScenes();
 };
+
+// ---- salida a la luz ----
+const LIGHT = { conectando: 'Conectando…', conectado: 'Conectada.', reconectando: 'Se cortó; reconectando…', perdido: 'Se perdió la conexión. Vuelve a conectar.', desconectado: 'Sin conectar.' };
+const output = new RyOutput({
+  onStatus: (s) => {
+    $('lightState').textContent = LIGHT[s];
+    $('btnLight').textContent = s === 'desconectado' || s === 'perdido' ? 'Conectar RY-AI2' : 'Desconectar';
+    if (s === 'conectado' || s === 'perdido') toast(`Luz: ${LIGHT[s]}`);
+  },
+});
+$('address').value = output.address = state.address;
+$('address').onchange = (e) => {
+  state.address = output.address = Math.max(1, Math.min(482, Math.round(+e.target.value) || 1));
+  e.target.value = state.address;
+  persist(); buildChannels();
+};
+$('btnLight').onclick = async () => {
+  if (output.wanted) return output.disconnect();
+  if (!RyOutput.supported) return toast('Este navegador no tiene Bluetooth. Usa Chrome o Edge en computador.');
+  try { await output.connect(); } catch (err) {
+    if (err.name !== 'NotFoundError') toast(`No se pudo conectar: ${err.message}`);
+    output.disconnect();
+  }
+};
+
+function setMode(n) {
+  if (engine.mode.id === n) return;
+  releaseScene();
+  engine.setMode(n);
+  $('mode').value = String(n);
+  persist(); buildChannels(); paintScenes();
+}
+$('mode').onchange = (e) => setMode(+e.target.value);
+
+const calibration = setupCalibration({ engine, output, toast, setMode, stopAudio: () => { audio.stop(); sourceChanged('Sin audio'); } });
+
+/** Lo que hay que mandar ahora: la calibración si está corriendo, si no el motor. */
+function currentChannels(now = performance.now()) {
+  const test = calibration.channels(now);
+  if (test) return test;
+  if (now - lastFrameAt > 300) engine.t = now / 1000;
+  return engine.frame();
+}
+// el envío no depende de que la pestaña se esté dibujando
+ticker(() => { if (output.connected || calibration.active) output.send(currentChannels()); });
 
 // ---- configuración ----
 $('flashes').checked = state.flashes;
@@ -232,9 +286,12 @@ $('import').onchange = async (e) => {
     Object.assign(state, next);
     Object.assign(L, state.live);
     emulator.flashes = $('flashes').checked = state.flashes;
-    activeScene = null; engine.scene = null;
+    releaseScene();
+    engine.setMode(L.mode);
+    $('mode').value = String(engine.mode.id);
+    $('address').value = output.address = state.address;
     store.save(state);
-    paint(); paintSliders(); paintScenes();
+    paint(); paintSliders(); buildChannels(); paintScenes();
     toast(kind === 'visuales' ? 'Guardé los datos de tus visuales para cuando se unan (etapa 3)' : 'Configuración importada');
   } catch (err) { toast(err instanceof SyntaxError ? 'Ese archivo no se puede leer' : err.message); }
 };
@@ -263,11 +320,11 @@ function frame(now) {
   const dt = Math.min(0.05, (now - lastT) / 1000);
   lastT = now;
   const live = now - lastFrameAt < 300;
-  if (!live) { engine.t = now / 1000; peakHold = -90; }
-  const out = engine.frame();
+  if (!live) peakHold = -90;
+  const out = currentChannels(now);
 
   if ($('tab-luces').classList.contains('on')) {
-    emulator.draw(out, dt);
+    emulator.draw(engine.mode.decode(out), dt);
     const since = engine.beatAt == null ? 9 : engine.t - engine.beatAt;
     $('beatDot').classList.toggle('hit', live && since >= 0 && since < 0.12);
     if (++tick % 6 === 0) {
@@ -276,12 +333,12 @@ function frame(now) {
       $('section').textContent = SECTION[sec][0];
       $('section').style.borderColor = $('section').style.color = sec === 'silencio' ? '' : SECTION[sec][1];
       $('styleNow').textContent = `${STYLES[engine.styleKey].name} · ${PALETTES[engine.paletteKey].name}`;
-      $('flags').textContent = [L.blackout && 'BLACKOUT', L.freeze && 'CONGELADO', engine.scene && 'ESCENA FIJA', Object.keys(engine.manual).length && 'CANALES A MANO'].filter(Boolean).join('\n');
+      $('flags').textContent = [L.blackout && 'BLACKOUT', L.freeze && 'CONGELADO', engine.scene && 'ESCENA FIJA', Object.keys(engine.manual).length && 'CANALES A MANO', calibration.active && 'CALIBRANDO'].filter(Boolean).join('\n');
       $('btnAutoBpm').hidden = !engine.tracker.manual;
       rows.forEach((r, i) => {
         if (engine.manual[i] === undefined) r.input.value = out[i];
         r.v.textContent = out[i];
-        r.m.textContent = describe(i, out[i]);
+        r.m.textContent = engine.mode.describe(i, out[i]);
       });
       drawTimeline();
     }
@@ -303,13 +360,17 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
-paint(); paintSliders(); paintScenes();
+$('mode').value = String(engine.mode.id);
+paint(); paintSliders(); buildChannels(); paintScenes();
 showTab(['visuales', 'luces', 'config'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'luces');
 navigator.mediaDevices && listDevices();
 requestAnimationFrame(frame);
 
+// al cerrar la pestaña se intenta apagar la luz
+addEventListener('pagehide', () => { if (output.connected) output.disconnect(); });
+
 // para depurar desde la consola
-window.senselights = { engine, audio, emulator };
+window.senselights = { engine, audio, emulator, output, calibration };
 
 // funciona sin internet después de la primera carga
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');

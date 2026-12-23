@@ -1,7 +1,7 @@
 // Guardado en el navegador y archivo para llevarlo a otro computador.
 const KEY = 'senselights-v1';
-const DEFAULTS = () => ({ live: {}, device: null, scenes: [], flashes: true, visuals: null });
-const PERSIST = ['style', 'palette', 'master', 'moveSpeed', 'strobeSpeed', 'lead', 'panHome'];
+const DEFAULTS = () => ({ live: {}, device: null, scenes: [], flashes: true, address: 1, visuals: null });
+const PERSIST = ['style', 'palette', 'master', 'moveSpeed', 'strobeSpeed', 'lead', 'panHome', 'mode'];
 
 export function load() {
   try { return { ...DEFAULTS(), ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { return DEFAULTS(); }
@@ -19,7 +19,7 @@ export function exportFile(state) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
-const validScene = (s) => s && typeof s.name === 'string' && Array.isArray(s.values) && s.values.length === 17 && s.values.every((v) => Number.isInteger(v) && v >= 0 && v <= 255);
+const validScene = (s) => s && typeof s.name === 'string' && Array.isArray(s.values) && (s.values.length === 17 || s.values.length === 31) && s.values.every((v) => Number.isInteger(v) && v >= 0 && v <= 255);
 
 /** Acepta un archivo de SenseLights o el exportado por las visuales antiguas (se guarda para la etapa 3). */
 export function parseImport(text, current) {

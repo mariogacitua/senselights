@@ -10,10 +10,15 @@ Teclas en la pestaña Luces: `S` estrobo (mantener) · `B` blackout · `C` conge
 
 ## Estado
 - [x] Etapa 1: audio, motor de luces, emulador (17 canales), controles en vivo.
-- [ ] Etapa 2: salida real (RY-AI2 por Bluetooth, Enttec por USB).
+- [x] Salida real por RY-AI2 (Bluetooth), modos 17 y 31 canales, calibración con cámara. **Sin probar aún con la luz.**
+- [ ] Enttec DMX USB Pro / Open DMX por USB.
 - [ ] Etapa 3: visuales en la misma página.
 
+## Calibrar la luz
+Abriendo la app desde este computador, el video de cada secuencia queda en `referencia/` (desde la web publicada se descarga).
+
 ## Límites conocidos
+- El modo de 31 canales sigue el manual; falta confirmarlo con la luz.
 - El emulador es una aproximación: posiciones según el manual; velocidades de motor y varios efectos sin calibrar.
 - No adivina el futuro: un drop se reconoce cuando vuelve el bombo.
 - En una mezcla, un tema nuevo solo se detecta por silencio o cambio de tempo; para lo demás está el botón.
@@ -21,7 +26,7 @@ Teclas en la pestaña Luces: `S` estrobo (mantener) · `B` blackout · `C` conge
 ## Desarrollo
 Sin dependencias ni compilación.
 
-    npm start     # http://127.0.0.1:8770
+    npm start     # http://127.0.0.1:8770  (o doble clic en "Abrir SenseLights.command")
     npm test      # pruebas del análisis y el motor (Node 20+)
 
 `tools/probar-masters.mjs` mide tempo y secciones sobre archivos de audio (usa ffmpeg).

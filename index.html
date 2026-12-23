@@ -39,7 +39,7 @@
 
     <div class="panel canales">
       <div class="panel-head">
-        <h2>Canales DMX · 17CH · dirección A001</h2>
+        <h2 id="chTitle">Canales DMX</h2>
         <button id="btnRelease" class="ghost">Soltar todos</button>
       </div>
       <p class="hint">Mueve un control para tomar ese canal a mano y probar sin la luz. El resto sigue en automático.</p>
@@ -54,6 +54,26 @@
       <button id="btnFreeze" class="pad">Congelar<small>C</small></button>
       <button id="btnTap" class="pad">Tap<small>T</small></button>
     </div>
+
+    <details class="panel" id="calPanel">
+      <summary>Calibrar con la cámara</summary>
+      <ol class="hint">
+        <li>Luz en <b>31CH</b> y conectada en "Audio y DMX".</li>
+        <li>La cámara quieta, a unos 2 metros, viendo la luz completa. Deja algo de luz en la pieza.</li>
+        <li>Que ningún láser le pegue directo al lente: puede dañar la cámara.</li>
+        <li>No toques la luz ni la cámara mientras corre.</li>
+      </ol>
+      <label class="check"><input id="film" type="checkbox" checked> Filmar mientras corre</label>
+      <select id="camera" aria-label="Cámara"></select>
+      <video id="camView" autoplay muted playsinline hidden></video>
+      <div class="row">
+        <button data-seq="movimiento"></button>
+        <button data-seq="colores"></button>
+        <button id="calStop" hidden>Detener</button>
+      </div>
+      <span class="meter"><i id="calBar"></i></span>
+      <p id="calStep" class="hint"></p>
+    </details>
 
     <div class="panel">
       <h2>Estilo</h2>
@@ -116,8 +136,27 @@
   </div>
 
   <div class="panel narrow">
-    <h2>Salida DMX</h2>
-    <p>La salida a la luz real llega en la etapa 2: primero tu RY-AI2 por Bluetooth y después interfaces Enttec por USB. Por ahora todo se ve en el emulador.</p>
+    <h2>Salida a la luz</h2>
+    <div class="row">
+      <button id="btnLight" class="primary">Conectar RY-AI2</button>
+      <span id="lightState" class="hint">Sin conectar.</span>
+    </div>
+    <div class="row">
+      <label class="inline">Modo DMX <select id="mode"><option value="17">17 canales (calibrado)</option><option value="31">31 canales (cabezas por separado)</option></select></label>
+      <label class="inline">Dirección <input id="address" type="number" min="1" max="482" value="1"></label>
+    </div>
+    <p class="hint">El modo y la dirección tienen que ser iguales en la luz: botón MENU → <b>Chnd</b> (17CH o 31CH) y <b>A001</b>. Cierra la app oficial del celular: el dongle acepta una sola conexión.</p>
+    <p class="hint">Las interfaces Enttec por USB todavía no están.</p>
+  </div>
+
+  <div class="panel narrow">
+    <h2>El día de la fecha: luz</h2>
+    <ol>
+      <li>RY-AI2 enchufado en el <b>DMX IN</b> de la luz y alimentado por USB.</li>
+      <li>Bluetooth del computador encendido. Abre esta página en Chrome o Edge y apreta "Conectar RY-AI2".</li>
+      <li>Elige el dispositivo que empieza con <b>RY-</b>.</li>
+      <li>Antes de abrir puertas: prueba Blackout y Estrobo desde la pestaña Luces.</li>
+    </ol>
   </div>
 
   <div class="panel narrow">

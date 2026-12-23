@@ -1,35 +1,16 @@
 // Dibujo de la luz a partir de los mismos 17 bytes que recibe la real.
 // Las posiciones salen del dibujo del manual; las velocidades de motor y varios efectos son aproximados.
-import { CH, colorOf, yEffectOf, stripEffectOf } from '../fixture/piratesix.js';
+import { stripEffectOf } from '../fixture/piratesix.js';
+import { HEADS, headAngle, hash } from '../fixture/movimientos.js';
 
 const TAU = Math.PI * 2;
 const frac = (v) => v - Math.floor(v);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const hash = (n) => frac(Math.sin(n * 127.1) * 43758.5453);
 const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${clamp(a, 0, 1)})`;
 const WHITE = [255, 255, 255], AMBER = [255, 176, 40], OFF = [0, 0, 0];
 const PALETTE_CYCLE = [[255, 30, 30], [30, 255, 60], [40, 80, 255], [255, 210, 30], [255, 30, 220], [30, 220, 255]];
 
-// 2 columnas × 3 cabezas; el orden recorre el contorno (sirve para el gusano de las tiras)
-const HEADS = [[-1, -1], [-1, 0], [-1, 1], [1, 1], [1, 0], [1, -1]].map(([x, z], i) => ({ i, side: x, row: z, x: x * 0.95, z: z * 0.95 }));
 const LEDS = 8, RING = LEDS * 6;
-
-/** Ángulo (grados desde la vertical) que hace cada cabeza según el efecto del canal 4. */
-function headAngle(head, effect, base, t) {
-  if (!effect) return base;
-  const k = effect.replace('-lento', ''), slow = effect.endsWith('-lento') ? 0.45 : 1;
-  const w = t * TAU * 0.45 * slow, i = head.i, row = head.row + 1;
-  switch (k) {
-    case 'libre': return 65 * Math.sin(w * (0.7 + 0.6 * hash(i)) + TAU * hash(i + 9));
-    case 'juntas': return 60 * Math.sin(w);
-    case 'domino': return 60 * Math.sin(w - row * 0.9);
-    case 'opuestas': return 60 * Math.sin(w) * head.side;
-    case 'beso': return -head.side * 50 * Math.max(0, Math.sin(w - row * 1.1));
-    case 'cadena': return 65 * Math.sin(w - i * (TAU / 6));
-    case 'recorrido': return 88 * Math.sin(w * 0.8);
-    default: return base;
-  }
-}
 
 /** Brillo (0..1) y color propio opcional de cada LED de las tiras. */
 function stripLed(fx, pos, t, rate) {
@@ -77,20 +58,22 @@ export class Emulator {
     if (w && h && (this.canvas.width !== w || this.canvas.height !== h)) { this.canvas.width = w; this.canvas.height = h; }
   }
 
-  step(ch, dt) {
+  step(s, dt) {
     this.t += dt;
-    const slow = 1 - 0.9 * (ch[CH.speed] / 255);
+    const slow = 1 - 0.9 * (s.speed / 255);
     const approach = (cur, goal, speed) => cur + clamp(goal - cur, -speed * dt, speed * dt);
-    this.pan = approach(this.pan, (ch[CH.pan] / 255) * 540 - 270, 220 * slow);
-    const base = (ch[CH.tilt] / 255) * 180 - 90;
-    const effect = yEffectOf(ch[CH.yfx])?.[2];
-    for (const h of HEADS) this.tilts[h.i] = approach(this.tilts[h.i], headAngle(h, effect, base, this.t), 240 * slow);
-    this.phase = ch[CH.strobe] >= 5 ? this.phase + dt * (1.5 + 14 * ((ch[CH.strobe] - 5) / 250)) : 0;
+    this.pan = approach(this.pan, (s.pan / 255) * 540 - 270, 220 * slow);
+    for (const h of HEADS) {
+      const goal = s.heads ? s.heads[h.i] : headAngle(h, s.effect, s.base, this.t * 0.45);
+      this.tilts[h.i] = approach(this.tilts[h.i], goal, 240 * slow);
+    }
+    this.phase = s.strobe >= 5 ? this.phase + dt * (1.5 + 14 * ((s.strobe - 5) / 250)) : 0;
   }
 
-  draw(ch, dt) {
+  /** `s` es el estado que entrega mode.decode(canales). */
+  draw(s, dt) {
     this.resize();
-    this.step(ch, dt);
+    this.step(s, dt);
     const g = this.g, W = this.canvas.width, H = this.canvas.height;
     const S = Math.min(W / 7.4, H / 5.6);
     const yaw = (this.pan * Math.PI) / 180 + 0.35, elev = 0.42;
@@ -109,10 +92,9 @@ export class Emulator {
       g.fillStyle = gr; g.beginPath(); g.arc(p.x, p.y, r, 0, TAU); g.fill();
     };
 
-    const gate = ch[CH.strobe] >= 5 && this.flashes ? (frac(this.phase) < 0.35 ? 1 : 0) : 1;
-    const dim = (ch[CH.dim] / 255) * gate;
-    const beam = colorOf(ch[CH.beam]), strip = colorOf(ch[CH.strip]), ball = colorOf(ch[CH.ball]), bg = colorOf(ch[CH.stripBg]);
-    const rgb = beam?.[4] ?? OFF;
+    const gate = s.strobe >= 5 && this.flashes ? (frac(this.phase) < 0.35 ? 1 : 0) : 1;
+    const dim = (s.dim / 255) * gate;
+    const beam = s.beam, rgb = s.beam ?? OFF;
 
     g.globalCompositeOperation = 'source-over';
     g.fillStyle = '#05060a'; g.fillRect(0, 0, W, H);
@@ -152,17 +134,17 @@ export class Emulator {
         glow(lens, 0.16 * S * lens.k, WHITE, 0.6 * dim);
         g.globalCompositeOperation = 'source-over';
       }
-      this.drawStrip(ch, h, P, S, gate, strip, bg);
+      this.drawStrip(s, h, P, S, gate);
     }
 
-    this.drawCenter(ch, P, S, glow, poly, gate, ball);
+    this.drawCenter(s, P, S, glow, poly, gate);
     g.globalCompositeOperation = 'source-over';
   }
 
-  drawStrip(ch, head, P, S, gate, color, bg) {
-    const g = this.g, fx = stripEffectOf(ch[CH.stripFx])?.[1];
-    const rate = 0.35 + (ch[CH.stripSpeed] / 255) * 1.4;
-    const dim = ch[CH.dim] / 255;
+  drawStrip(s, head, P, S, gate) {
+    const g = this.g, fx = stripEffectOf(s.stripFx)?.[1], color = s.strip, bg = s.stripBg;
+    const rate = 0.35 + (s.stripSpeed / 255) * 1.4;
+    const dim = s.dim / 255;
     for (let j = 0; j < LEDS; j++) {
       const along = (j + 0.5) / LEDS - 0.5;
       // el recorrido avanza por un lado y vuelve por el otro
@@ -170,13 +152,13 @@ export class Emulator {
       const p = P(head.side * 1.45, -0.18, z);
       const [level, own] = color || fx ? (fx ? stripLed(fx, head.i * LEDS + j, this.t, rate) : [1]) : [0];
       const a = level * gate * (dim ? 0.3 + 0.7 * dim : 0);
-      const c = own ?? color?.[4] ?? OFF;
+      const c = own ?? color ?? OFF;
       g.globalCompositeOperation = 'source-over';
       g.fillStyle = '#23262e';
       g.beginPath(); g.arc(p.x, p.y, 0.055 * S * p.k, 0, TAU); g.fill();
       g.globalCompositeOperation = 'lighter';
       if (bg && a < 0.1 && dim) {
-        g.fillStyle = rgba([255 - bg[4][0], 255 - bg[4][1], 255 - bg[4][2]], 0.25 * dim * gate);
+        g.fillStyle = rgba([255 - bg[0], 255 - bg[1], 255 - bg[2]], 0.25 * dim * gate);
         g.beginPath(); g.arc(p.x, p.y, 0.05 * S * p.k, 0, TAU); g.fill();
       }
       if (a > 0.01 && (color || own)) {
@@ -189,11 +171,11 @@ export class Emulator {
     }
   }
 
-  drawCenter(ch, P, S, glow, poly, gate, ball) {
+  drawCenter(s, P, S, glow, poly, gate) {
     const g = this.g;
     poly([P(-0.3, 0.02, -1.45), P(0.3, 0.02, -1.45), P(0.3, 0.02, 1.45), P(-0.3, 0.02, 1.45)], '#20232c');
     // barras doradas en las dos puntas
-    const gold = (ch[CH.gold] / 255) * gate;
+    const gold = (s.gold / 255) * gate, ball = s.ball;
     for (const z of [-1.18, 1.18]) {
       poly([P(-0.14, 0.04, z - 0.26), P(0.14, 0.04, z - 0.26), P(0.14, 0.04, z + 0.26), P(-0.14, 0.04, z + 0.26)], gold ? rgba(AMBER, 0.3 + 0.7 * gold) : '#3a2f18');
       if (gold) { g.globalCompositeOperation = 'lighter'; glow(P(0, 0.2, z), 1.1 * S, AMBER, 0.75 * gold); g.globalCompositeOperation = 'source-over'; }
@@ -201,13 +183,13 @@ export class Emulator {
     // bola mágica
     const c = P(0, 0.45, 0), r = 0.27 * S * c.k;
     g.fillStyle = '#14161c'; g.beginPath(); g.arc(c.x, c.y, r, 0, TAU); g.fill();
-    const level = (ch[CH.dim] / 255) * gate;
+    const level = (s.dim / 255) * gate;
     if (ball && level) {
       g.globalCompositeOperation = 'lighter';
-      glow(c, r * 2.6, ball[4], 0.45 * level);
+      glow(c, r * 2.6, ball, 0.45 * level);
       for (let i = 0; i < 26; i++) {
         const a = hash(i) * TAU + this.t * 1.6, q = Math.sqrt(hash(i + 3)) * r * 0.92;
-        const col = ball[2] === 'full' ? PALETTE_CYCLE[i % 4] : ball[4];
+        const col = s.ballMix ? PALETTE_CYCLE[i % 4] : ball;
         g.fillStyle = rgba(col, level);
         g.beginPath(); g.arc(c.x + Math.cos(a) * q, c.y + Math.sin(a) * q * 0.9, r * 0.085, 0, TAU); g.fill();
       }
@@ -215,7 +197,7 @@ export class Emulator {
     }
     // láseres
     g.globalCompositeOperation = 'lighter';
-    for (const [value, color, z, seed] of [[ch[CH.laserR], [255, 20, 20], -0.52, 1], [ch[CH.laserG], [20, 255, 60], 0.52, 41]]) {
+    for (const [value, color, z, seed] of [[s.laserR, [255, 20, 20], -0.52, 1], [s.laserG, [20, 255, 60], 0.52, 41]]) {
       if (!value) continue;
       const from = P(0, 0.12, z);
       for (let i = 0; i < 8; i++) {

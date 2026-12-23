@@ -80,3 +80,10 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 #lvlDb { min-width: 70px; font-variant-numeric: tabular-nums; }
 #toast { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); background: #262a37; border: 1px solid var(--line); padding: 9px 16px; border-radius: 10px; opacity: 0; pointer-events: none; transition: opacity .2s; max-width: 90vw; z-index: 9; }
 #toast.on { opacity: 1; }
+summary { cursor: pointer; font-size: 12px; text-transform: uppercase; letter-spacing: .1em; color: var(--dim); }
+details ol { padding-left: 18px; }
+#camView { width: 100%; border-radius: 8px; margin-top: 8px; }
+#camera { width: 100%; margin-top: 6px; }
+.inline { display: inline-flex; gap: 8px; align-items: center; margin: 0; }
+.row select { min-width: 160px; }
+input[type=number] { font: inherit; color: var(--text); background: #1a1d27; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; width: 80px; }

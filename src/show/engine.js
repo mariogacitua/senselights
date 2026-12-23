@@ -3,15 +3,17 @@
 import { BeatTracker } from './tempo.js';
 import { SectionTracker } from './sections.js';
 import { PALETTES, STYLES, stylesForBpm } from './looks.js';
-import { CH, colorValue } from '../fixture/piratesix.js';
+import { MODES, yEffectOf } from '../fixture/piratesix.js';
+import { HEADS, headAngle } from '../fixture/movimientos.js';
 
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 const byte = (v) => Math.round(clamp(v, 0, 255));
+const flat = () => [0, 0, 0, 0, 0, 0];
 const frac = (v) => v - Math.floor(v);
 
 export const DEFAULT_LIVE = {
   style: 'auto', palette: 'auto', master: 1, moveSpeed: 1, strobeSpeed: 200,
-  lead: 0.04, panHome: 128, blackout: false, freeze: false, strobeHold: false,
+  lead: 0.04, panHome: 128, mode: 17, blackout: false, freeze: false, strobeHold: false,
 };
 
 export class Engine {
@@ -20,8 +22,8 @@ export class Engine {
     this.seed = (seed % 2147483646) + 1;
     this.tracker = new BeatTracker(fps);
     this.sections = new SectionTracker();
-    this.channels = new Uint8Array(17);   // lo que sale a la luz
-    this.auto = new Uint8Array(17);       // lo que decidió el automático
+    this.intent = this.rest();            // lo que decidió el automático, sin depender del modo DMX
+    this.setMode(this.live.mode);
     this.scene = null;                    // escena guardada que se está sosteniendo
     this.manual = {};                     // canales que moviste a mano: { índice: valor }
     this.recent = {};
@@ -31,6 +33,21 @@ export class Engine {
     this.history = [];                    // [t, sección, energía] para la línea de tiempo
     this.look = null;
     this.newLook();
+  }
+
+  /** Luz en reposo: apagada, centrada. */
+  rest() {
+    return { pan: this.live?.panHome ?? 128, speed: 0, tilt: 128, heads: flat(), yfx: 0, dim: 0, strobe: 0, beam: null, strip: null, ball: null, stripFx: 0, stripSpeed: 0, laserR: 0, laserG: 0, gold: 0 };
+  }
+
+  setMode(n) {
+    this.mode = MODES[n] ?? MODES[17];
+    this.live.mode = this.mode.id;
+    const size = this.mode.names.length;
+    this.channels = new Uint8Array(size);
+    this.output = new Uint8Array(size);
+    this.manual = {};
+    this.scene = null;
   }
 
   rnd() { this.seed = (this.seed * 16807) % 2147483647; return (this.seed - 1) / 2147483646; }
@@ -76,7 +93,7 @@ export class Engine {
   resetAudio() {
     this.tracker.reset(); this.sections.reset();
     Object.assign(this, { t: 0, lastPos: 0, flashUntil: 0, anchor: 0, chosen: false, history: [], features: null });
-    this.auto.fill(0);
+    this.intent = this.rest();
   }
 
   setStyle(key) { this.live.style = key; if (key !== 'auto') { this.palette = STYLES[key].palettes[0]; } this.newLook(); }
@@ -126,7 +143,7 @@ export class Engine {
   }
 
   render(t) {
-    const out = this.auto, S = this.sections, s = STYLES[this.styleKey], look = this.look;
+    const S = this.sections, s = STYLES[this.styleKey], look = this.look;
     const pal = PALETTES[this.paletteKey];
     const bpm = this.tracker.bpm || 140;
     const pos = this.tracker.position(t + this.live.lead);
@@ -136,21 +153,21 @@ export class Engine {
     const inSec = S.beats + phase;
     const rel = Math.floor(pos) - (this.anchor ?? 0);
     const kick = Math.exp(-4.5 * phase);
-    const colorAt = (i) => colorValue(pal.colors[((i % pal.colors.length) + pal.colors.length) % pal.colors.length]);
+    const colorAt = (i) => pal.colors[((i % pal.colors.length) + pal.colors.length) % pal.colors.length];
     const step = Math.floor(rel / s.colorEvery) + look.offset;
 
     let dim = 0, strobe = 0, beam = colorAt(step), strip = beam, ball = colorAt(step + 1), stripFx = look.stripFx, yfx = look.yfx;
-    let period = look.period, amp = look.amp, move = look.move, laserR = 0, laserG = 0, gold = 0, tilt = 128;
+    let period = look.period, amp = look.amp, move = look.move, laserR = 0, laserG = 0, gold = 0;
 
     switch (S.name) {
       case 'silencio':
-        beam = strip = ball = stripFx = yfx = 0; move = 'quieto';
+        beam = strip = ball = null; stripFx = yfx = 0; move = 'quieto';
         break;
       case 'break': {
         // mientras más largo el break, más oscuro
         const depth = clamp(inSec / 24);
         dim = 0.55 - 0.45 * depth + 0.05 * Math.sin((pos * Math.PI) / 4);
-        beam = strip = ball = colorValue(pal.dark);
+        beam = strip = ball = pal.dark;
         stripFx = 95; yfx = 180; move = 'seno'; period = 32; amp = 64;
         break;
       }
@@ -159,7 +176,7 @@ export class Engine {
         const div = p < 0.45 ? 1 : p < 0.75 ? 2 : 4;
         const chop = frac(pos * div) < 0.55 ? 1 : 0.25;
         dim = (0.15 + 0.8 * p) * chop;
-        if (p > 0.6 && frac(pos) < 0.5) beam = colorValue('blanco');
+        if (p > 0.6 && frac(pos) < 0.5) beam = 'blanco';
         ball = beam; strip = beam; stripFx = 185; yfx = 80; move = 'seno'; period = p < 0.5 ? 8 : 4; amp = 85;
         if (p > 0.7 && s.lasers > 0) strobe = 135 + 95 * clamp((p - 0.7) / 0.3);
         break;
@@ -169,7 +186,7 @@ export class Engine {
         if (inSec < 4) {
           dim = 1;
           strobe = big > 0.6 ? s.strobe : 0;
-          beam = strip = ball = inSec < 1 ? colorValue('blanco') : colorAt(look.offset);
+          beam = strip = ball = inSec < 1 ? 'blanco' : colorAt(look.offset);
           gold = inSec < 2 ? 255 * big : 0;
           stripFx = 255; yfx = 150; move = 'seno'; period = 8; amp = 128;
         } else {
@@ -210,43 +227,42 @@ export class Engine {
     // efecto 255 de las tiras necesita velocidad 190 (calibrado)
     const stripSpeed = stripFx === 255 ? 190 : S.name === 'break' ? 120 : byte(150 + (bpm - 120) * 1.2);
 
-    out.fill(0);
-    out[CH.pan] = byte(pan);
-    out[CH.speed] = 0;
-    out[CH.tilt] = byte(tilt);
-    out[CH.yfx] = yfx;
-    out[CH.dim] = byte(dim * 255);
-    out[CH.strobe] = byte(strobe);
-    out[CH.beam] = beam;
-    out[CH.strip] = strip;
-    out[CH.stripFx] = stripFx;
-    out[CH.stripSpeed] = stripSpeed;
-    out[CH.ball] = ball;
-    out[CH.laserR] = laserR;
-    out[CH.laserG] = laserG;
-    out[CH.gold] = byte(gold);
+    // cabezas (solo en 31 canales): el mismo patrón, pero un ciclo cada 8 golpes
+    const pattern = yEffectOf(yfx)?.[2];
+    const heads = HEADS.map((h) => headAngle(h, pattern, 0, pos / 8));
+
+    this.intent = {
+      pan: byte(pan), speed: 0, tilt: 128, heads, yfx, dim: byte(dim * 255), strobe: byte(strobe),
+      beam, strip, ball, stripFx, stripSpeed, laserR, laserG, gold: byte(gold),
+    };
     this.apply();
   }
 
   /** Controles en vivo encima del automático. */
   apply() {
-    const L = this.live, c = this.channels;
-    if (!(L.freeze && !this.scene)) c.set(this.scene ?? this.auto);
-    this.output ??= new Uint8Array(17);
+    const L = this.live, M = this.mode, C = M.ch, c = this.channels;
+    if (!(L.freeze && !this.scene)) {
+      if (this.scene) c.set(this.scene); else M.encode(this.intent, c);
+    }
     const o = this.output;
     o.set(c);
     for (const [i, v] of Object.entries(this.manual)) o[i] = v;
     const flash = this.t < this.flashUntil;
     if (L.strobeHold || flash) {
-      o[CH.dim] = 255;
-      o[CH.strobe] = L.strobeHold ? L.strobeSpeed : 0;
-      o[CH.beam] = o[CH.strip] = o[CH.ball] = o[CH.beam] && L.strobeHold ? o[CH.beam] : colorValue('blanco');
-      o[CH.gold] = 255;
-      o[CH.stripFx] ||= 255;
+      o[C.dim] = 255;
+      o[C.strobe] = L.strobeHold ? L.strobeSpeed : 0;
+      if (!(L.strobeHold && M.hasColor(o, 'beam'))) M.setColor(o, 'beam', 'blanco');
+      M.copyColor(o, 'beam', 'strip');
+      M.copyColor(o, 'beam', 'ball');
+      o[C.gold] = 255;
+      o[C.stripFx] ||= 255;
     }
-    for (const i of [CH.dim, CH.laserR, CH.laserG, CH.gold]) o[i] = byte(o[i] * L.master);
-    if (L.blackout) for (const i of [CH.dim, CH.strobe, CH.laserR, CH.laserG, CH.gold]) o[i] = 0;
-    o[CH.macro] = 0; o[CH.reset] = 0; // nunca se usan: el micrófono propio del equipo y el reset quedan fuera
+    for (const i of [C.dim, C.laserR, C.laserG, C.gold]) o[i] = byte(o[i] * L.master);
+    if (L.blackout) {
+      for (const i of [C.dim, C.strobe, C.stripFx, C.laserR, C.laserG, C.gold]) o[i] = 0;
+      for (const part of ['beam', 'strip', 'ball']) M.clearColor(o, part);
+    }
+    o[C.macro] = 0; o[C.reset] = 0; // nunca se usan: el micrófono propio del equipo y el reset quedan fuera
   }
 
   /** Canales finales (con tus controles). Sirve también cuando no llega audio. */

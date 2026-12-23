@@ -1,14 +1,6 @@
-// Tu luz: Six-headed Pirate Ship en modo de 17 canales, dirección A001.
-// Los rangos "calibrados" son los que confirmaste con el equipo real (dmx-lights); ahí mandan sobre el manual.
-export const CHANNELS = [
-  'Giro horizontal', 'Velocidad XY', 'Inclinación', 'Efecto de movimiento', 'Dimmer general', 'Estrobo',
-  'Color de los focos', 'Color de las tiras', 'Efecto de tiras', 'Color de fondo tiras', 'Velocidad de tiras',
-  'Color bola mágica', 'Láser rojo', 'Láser verde', 'Luz dorada', 'Macro (auto / micrófono)', 'Reset',
-];
-export const CH = {
-  pan: 0, speed: 1, tilt: 2, yfx: 3, dim: 4, strobe: 5, beam: 6, strip: 7, stripFx: 8, stripBg: 9,
-  stripSpeed: 10, ball: 11, laserR: 12, laserG: 13, gold: 14, macro: 15, reset: 16,
-};
+// Tu luz: Six-headed Pirate Ship, dirección A001. Tiene dos modos DMX (menú de la luz: Chnd → 17CH / 31CH).
+// 17CH: valores calibrados contra el equipo real (dmx-lights). 31CH: según el manual, falta calibrar.
+import { HEADS } from './movimientos.js';
 
 // [desde, hasta, clave, nombre, [r,g,b], valor a enviar]
 export const COLORS = [
@@ -51,19 +43,122 @@ export const STRIP_EFFECTS = [
 export const yEffectOf = (v) => Y_EFFECTS.find((e) => v >= e[0] && v <= e[1]) ?? null;
 export const stripEffectOf = (v) => (v < 5 ? null : STRIP_EFFECTS.reduce((a, b) => (Math.abs(b[0] - v) < Math.abs(a[0] - v) ? b : a)));
 
+// mezcla para el modo de 31 canales (rojo, verde, azul, blanco)
+export const RGBW = {
+  rojo: [255, 0, 0, 0], verde: [0, 255, 0, 0], azul: [0, 0, 255, 0], amarillo: [255, 170, 0, 0], magenta: [255, 0, 255, 0],
+  celeste: [0, 255, 255, 0], blanco: [0, 0, 0, 255], rosa: [255, 30, 90, 60], aqua: [0, 255, 140, 0], morado: [130, 0, 255, 0], full: [255, 255, 255, 255],
+};
+
 const pctOf = (v) => `${Math.round((v / 255) * 100)} %`;
-/** Qué significa el valor `v` en el canal `i` (0 = canal 1). */
-export function describe(i, v) {
-  switch (i) {
-    case CH.pan: return `${Math.round((v / 255) * 540)}°`;
-    case CH.speed: return v === 0 ? 'rápida' : `más lenta ${pctOf(v)}`;
-    case CH.tilt: return `${Math.round((v / 255) * 180)}°`;
-    case CH.yfx: return yEffectOf(v)?.[3] ?? 'sin efecto';
-    case CH.strobe: return v < 5 ? 'apagado' : `velocidad ${pctOf(v)}`;
-    case CH.beam: case CH.strip: case CH.ball: case CH.stripBg: return colorOf(v)?.[3] ?? 'apagado';
-    case CH.stripFx: { const e = stripEffectOf(v); return e ? `${e[2]}${e[0] === v ? '' : ' (aprox.)'}` : 'sin efecto'; }
-    case CH.macro: return v < 52 ? 'no usado' : v < 205 ? 'auto del equipo' : 'micrófono del equipo';
-    case CH.reset: return v > 200 ? 'RESET' : 'no usado';
-    default: return v ? pctOf(v) : 'apagado';
-  }
+const onOff = (v) => (v ? pctOf(v) : 'apagado');
+const strobeText = (v) => (v < 5 ? 'apagado' : `velocidad ${pctOf(v)}`);
+const stripText = (v) => { const e = stripEffectOf(v); return e ? `${e[2]}${e[0] === v ? '' : ' (aprox.)'}` : 'sin efecto'; };
+const macroText = (v) => (v < 52 ? 'no usado' : v < 205 ? 'auto del equipo' : 'micrófono del equipo');
+const degByte = (deg) => Math.max(0, Math.min(255, Math.round(((deg + 90) / 180) * 255)));
+const byteDeg = (v) => (v / 255) * 180 - 90;
+
+/** Lo que las dos versiones comparten al leer: posición, intensidades y efectos. */
+function common(o, c) {
+  return {
+    pan: o[c.pan], speed: o[c.speed], dim: o[c.dim], strobe: o[c.strobe], stripFx: o[c.stripFx], stripSpeed: o[c.stripSpeed],
+    laserR: o[c.laserR], laserG: o[c.laserG], gold: o[c.gold], base: byteDeg(o[c.tilt]), effect: yEffectOf(o[c.yfx])?.[2] ?? null,
+  };
 }
+
+const CH17 = { pan: 0, speed: 1, tilt: 2, yfx: 3, dim: 4, strobe: 5, beam: 6, strip: 7, stripFx: 8, stripBg: 9, stripSpeed: 10, ball: 11, laserR: 12, laserG: 13, gold: 14, macro: 15, reset: 16 };
+
+const MODE17 = {
+  id: 17,
+  ch: CH17,
+  names: [
+    'Giro horizontal', 'Velocidad XY', 'Inclinación', 'Efecto de movimiento', 'Dimmer general', 'Estrobo',
+    'Color de los focos', 'Color de las tiras', 'Efecto de tiras', 'Color de fondo tiras', 'Velocidad de tiras',
+    'Color bola mágica', 'Láser rojo', 'Láser verde', 'Luz dorada', 'Macro (auto / micrófono)', 'Reset',
+  ],
+  encode(i, o = new Uint8Array(17)) {
+    o.fill(0);
+    for (const k of ['pan', 'speed', 'tilt', 'yfx', 'dim', 'strobe', 'stripFx', 'stripSpeed', 'laserR', 'laserG', 'gold']) o[CH17[k]] = i[k];
+    for (const part of ['beam', 'strip', 'ball']) if (i[part]) o[CH17[part]] = colorValue(i[part]);
+    return o;
+  },
+  hasColor: (o, part) => !!o[CH17[part]],
+  setColor(o, part, key) { o[CH17[part]] = colorValue(key); },
+  copyColor(o, from, to) { o[CH17[to]] = o[CH17[from]]; },
+  clearColor(o, part) { o[CH17[part]] = 0; },
+  decode(o) {
+    const c = (v) => colorOf(v)?.[4] ?? null;
+    return { ...common(o, CH17), heads: null, beam: c(o[CH17.beam]), strip: c(o[CH17.strip]), stripBg: c(o[CH17.stripBg]), ball: c(o[CH17.ball]), ballMix: colorOf(o[CH17.ball])?.[2] === 'full' };
+  },
+  describe(i, v) {
+    switch (i) {
+      case CH17.pan: return `${Math.round((v / 255) * 540)}°`;
+      case CH17.speed: return v === 0 ? 'rápida' : `más lenta ${pctOf(v)}`;
+      case CH17.tilt: return `${Math.round((v / 255) * 180)}°`;
+      case CH17.yfx: return yEffectOf(v)?.[3] ?? 'sin efecto';
+      case CH17.strobe: return strobeText(v);
+      case CH17.beam: case CH17.strip: case CH17.ball: case CH17.stripBg: return colorOf(v)?.[3] ?? 'apagado';
+      case CH17.stripFx: return stripText(v);
+      case CH17.macro: return macroText(v);
+      case CH17.reset: return v > 200 ? 'RESET' : 'no usado';
+      default: return onOff(v);
+    }
+  },
+};
+
+// head, beam, strip y ball son el primer canal de un grupo
+const CH31 = { pan: 0, speed: 1, tilt: 2, head: 3, yfx: 9, dim: 10, strobe: 11, beam: 12, strip: 16, stripFx: 19, stripBg: 20, stripSpeed: 21, ball: 22, laserR: 26, laserG: 27, gold: 28, macro: 29, reset: 30 };
+const SIZE = { beam: 4, strip: 3, ball: 4 };
+/** Los canales RGB(W) de una parte, como color de pantalla. */
+const mix = (o, part) => {
+  const at = CH31[part], w = SIZE[part] === 4 ? o[at + 3] : 0;
+  const rgb = [0, 1, 2].map((j) => Math.min(255, o[at + j] + w));
+  return rgb.some(Boolean) ? rgb : null;
+};
+
+const MODE31 = {
+  id: 31,
+  ch: CH31,
+  names: [
+    'Giro horizontal', 'Velocidad XY', 'Inclinación general', 'Cabeza Y1', 'Cabeza Y2', 'Cabeza Y3', 'Cabeza Y4', 'Cabeza Y5', 'Cabeza Y6',
+    'Efecto de movimiento', 'Dimmer general', 'Estrobo', 'Focos rojo', 'Focos verde', 'Focos azul', 'Focos blanco',
+    'Tiras rojo', 'Tiras verde', 'Tiras azul', 'Efecto de tiras', 'Color de fondo tiras', 'Velocidad de tiras',
+    'Bola rojo', 'Bola verde', 'Bola azul', 'Bola blanco', 'Láser rojo', 'Láser verde', 'Luz dorada', 'Macro (auto / micrófono)', 'Reset',
+  ],
+  encode(i, o = new Uint8Array(31)) {
+    o.fill(0);
+    for (const k of ['pan', 'speed', 'tilt', 'dim', 'strobe', 'stripFx', 'stripSpeed', 'laserR', 'laserG', 'gold']) o[CH31[k]] = i[k];
+    for (const h of HEADS) o[CH31.head + h.i] = degByte(i.heads[h.i]);
+    for (const part of ['beam', 'strip', 'ball']) if (i[part]) this.setColor(o, part, i[part]);
+    return o;
+  },
+  hasColor: (o, part) => !!mix(o, part),
+  setColor(o, part, key) {
+    const v = RGBW[key] ?? [0, 0, 0, 0];
+    // las tiras no tienen blanco: se arma con los tres colores
+    for (let j = 0; j < SIZE[part]; j++) o[CH31[part] + j] = SIZE[part] === 3 ? Math.min(255, v[j] + v[3]) : v[j];
+  },
+  copyColor(o, from, to) {
+    if (SIZE[from] === SIZE[to]) o.copyWithin(CH31[to], CH31[from], CH31[from] + SIZE[from]);
+    else { const rgb = mix(o, from) ?? [0, 0, 0]; for (let j = 0; j < SIZE[to]; j++) o[CH31[to] + j] = rgb[j] ?? 0; }
+  },
+  clearColor(o, part) { o.fill(0, CH31[part], CH31[part] + SIZE[part]); },
+  decode(o) {
+    const s = common(o, CH31);
+    return { ...s, heads: s.effect ? null : HEADS.map((h) => byteDeg(o[CH31.head + h.i])), beam: mix(o, 'beam'), strip: mix(o, 'strip'), stripBg: colorOf(o[CH31.stripBg])?.[4] ?? null, ball: mix(o, 'ball'), ballMix: false };
+  },
+  describe(i, v) {
+    if (i === CH31.pan) return `${Math.round((v / 255) * 540)}°`;
+    if (i === CH31.speed) return v === 0 ? 'rápida' : `más lenta ${pctOf(v)}`;
+    if (i === CH31.tilt || (i >= CH31.head && i < CH31.head + 6)) return `${Math.round((v / 255) * 180)}°`;
+    if (i === CH31.yfx) return yEffectOf(v)?.[3] ?? 'sin efecto';
+    if (i === CH31.strobe) return strobeText(v);
+    if (i === CH31.stripFx) return stripText(v);
+    if (i === CH31.stripBg) return colorOf(v)?.[3] ?? 'apagado';
+    if (i === CH31.macro) return macroText(v);
+    if (i === CH31.reset) return v > 200 ? 'RESET' : 'no usado';
+    return onOff(v);
+  },
+};
+
+export const MODES = { 17: MODE17, 31: MODE31 };
+export const CH = CH17;
