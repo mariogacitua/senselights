@@ -23,7 +23,8 @@ test('31 canales: cada cabeza, colores mezclados y controles en vivo', () => {
   eng.intent = { ...eng.rest(), dim: 200, beam: 'blanco', strip: 'blanco', ball: 'rojo', heads: [-90, -45, 0, 45, 90, 0] };
   let o = eng.frame(0);
   assert.equal(o.length, 31);
-  assert.deepEqual([...o.slice(3, 9)], [0, 64, 128, 191, 255, 128]);
+  assert.deepEqual([...o.slice(3, 9)], [191, 255, 128, 128, 64, 0]); // Y1…Y6 según lo medido
+  assert.equal(o[2], 0);                                              // canal 3 en 0: si no, la luz ignora Y1…Y6
   assert.deepEqual([...o.slice(12, 16)], [0, 0, 0, 255]);
   assert.deepEqual([...o.slice(16, 19)], [255, 255, 255]);
   assert.deepEqual([...o.slice(22, 26)], [255, 0, 0, 0]);

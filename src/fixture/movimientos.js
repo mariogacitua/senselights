@@ -7,7 +7,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export const hash = (n) => frac(Math.sin(n * 127.1) * 43758.5453);
 
 // 2 columnas × 3 filas. Índice 0-2: columna izquierda de atrás hacia el frente; 3-5: columna derecha.
-// (En 31 canales falta confirmar qué cabeza es cada canal Y1…Y6.)
+// El canal de cada cabeza en 31 canales está en HEAD_CHANNEL (piratesix.js).
 export const HEADS = [[-1, -1], [-1, 0], [-1, 1], [1, -1], [1, 0], [1, 1]].map(([side, row], i) => ({ i, side, row, x: side * 0.95, z: row * 0.95 }));
 
 const sine = (x) => Math.sin(TAU * x);

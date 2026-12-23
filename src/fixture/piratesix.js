@@ -1,5 +1,5 @@
 // Tu luz: Six-headed Pirate Ship, dirección A001. Tiene dos modos DMX (menú de la luz: Chnd → 17CH / 31CH).
-// 17CH: medido contra el equipo real (con la cámara). 31CH: según el manual, falta calibrar.
+// Los dos modos están medidos contra el equipo real, con la cámara.
 import { HEADS } from './movimientos.js';
 
 // [desde, hasta, clave, nombre, [r,g,b], valor a enviar]
@@ -61,6 +61,10 @@ const stripText = (v) => (v < 5 ? 'sin efecto' : stripEffectOf(v)?.[2] ?? `efect
 const macroText = (v) => (v < 52 ? 'no usado' : v < 205 ? 'auto del equipo' : 'micrófono del equipo');
 const degByte = (deg) => Math.max(0, Math.min(255, Math.round(((deg + 90) / 180) * 255)));
 const byteDeg = (v) => (v / 255) * 180 - 90;
+
+// Canal (Y1…Y6, contando desde 0) de cada cabeza, en el orden de HEADS: izquierda de atrás al frente y derecha igual.
+// Medido: Y1-Y3 = derecha de atrás al frente; Y4-Y6 = izquierda del frente hacia atrás.
+export const HEAD_CHANNEL = [5, 4, 3, 0, 1, 2];
 
 /** Lo que las dos versiones comparten al leer: posición, intensidades y efectos. */
 function common(o, c) {
@@ -124,15 +128,17 @@ const MODE31 = {
   id: 31,
   ch: CH31,
   names: [
-    'Giro horizontal', 'Velocidad XY', 'Inclinación general', 'Cabeza Y1', 'Cabeza Y2', 'Cabeza Y3', 'Cabeza Y4', 'Cabeza Y5', 'Cabeza Y6',
+    'Giro horizontal', 'Velocidad XY', 'Todas juntas (0 = cada una)', 'Y1 · derecha atrás', 'Y2 · derecha medio', 'Y3 · derecha frente', 'Y4 · izquierda frente', 'Y5 · izquierda medio', 'Y6 · izquierda atrás',
     'Efecto de movimiento', 'Dimmer general', 'Estrobo', 'Focos rojo', 'Focos verde', 'Focos azul', 'Focos blanco',
     'Aros rojo', 'Aros verde', 'Aros azul', 'Efecto de aros', 'Color de fondo aros', 'Velocidad de aros',
     'Bola rojo', 'Bola verde', 'Bola azul', 'Bola blanco', 'Láser rojo', 'Láser verde', 'Luz dorada', 'Macro (auto / micrófono)', 'Reset',
   ],
   encode(i, o = new Uint8Array(31)) {
     o.fill(0);
-    for (const k of ['pan', 'speed', 'tilt', 'dim', 'strobe', 'stripFx', 'stripSpeed', 'laserR', 'laserG', 'gold']) o[CH31[k]] = i[k];
-    for (const h of HEADS) o[CH31.head + h.i] = degByte(i.heads[h.i]);
+    for (const k of ['pan', 'speed', 'dim', 'strobe', 'stripFx', 'stripSpeed', 'laserR', 'laserG', 'gold']) o[CH31[k]] = i[k];
+    // el canal 3 queda en 0: con cualquier otro valor la luz ignora Y1…Y6. La inclinación general se suma a cada cabeza.
+    const lean = byteDeg(i.tilt) - byteDeg(128);
+    for (const h of HEADS) o[CH31.head + HEAD_CHANNEL[h.i]] = degByte(i.heads[h.i] + lean);
     for (const part of ['beam', 'strip', 'ball']) if (i[part]) this.setColor(o, part, i[part]);
     return o;
   },
@@ -149,11 +155,13 @@ const MODE31 = {
   clearColor(o, part) { o.fill(0, CH31[part], CH31[part] + SIZE[part]); },
   decode(o) {
     const s = common(o, CH31);
-    return { ...s, heads: s.effect ? null : HEADS.map((h) => byteDeg(o[CH31.head + h.i])), beam: mix(o, 'beam'), strip: mix(o, 'strip'), stripBg: colorOf(o[CH31.stripBg])?.[4] ?? null, ball: mix(o, 'ball'), ballMix: false };
+    const own = !s.effect && !o[CH31.tilt];
+    return { ...s, heads: own ? HEADS.map((h) => byteDeg(o[CH31.head + HEAD_CHANNEL[h.i]])) : null, beam: mix(o, 'beam'), strip: mix(o, 'strip'), stripBg: colorOf(o[CH31.stripBg])?.[4] ?? null, ball: mix(o, 'ball'), ballMix: false };
   },
   describe(i, v) {
     if (i === CH31.pan) return `${Math.round((v / 255) * 540)}°`;
     if (i === CH31.speed) return v === 0 ? 'rápida' : `más lenta ${pctOf(v)}`;
+    if (i === CH31.tilt && !v) return 'cada cabeza aparte';
     if (i === CH31.tilt || (i >= CH31.head && i < CH31.head + 6)) return `${Math.round((v / 255) * 180)}°`;
     if (i === CH31.yfx) return yEffectOf(v)?.[3] ?? 'sin efecto';
     if (i === CH31.strobe) return strobeText(v);

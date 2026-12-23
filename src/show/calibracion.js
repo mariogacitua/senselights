@@ -9,7 +9,7 @@ const set = (o, at, ...values) => values.forEach((v, j) => { o[at + j] = v; });
 /** Base: focos blancos a tope, todo centrado. */
 function base() {
   const o = new Uint8Array(31);
-  o[C.pan] = 128; o[C.tilt] = 128; set(o, C.head, 128, 128, 128, 128, 128, 128);
+  o[C.pan] = 128; o[C.tilt] = 0; set(o, C.head, 128, 128, 128, 128, 128, 128);
   o[C.dim] = 255; o[C.beam + 3] = 255;
   return o;
 }
@@ -23,7 +23,7 @@ function movimiento() {
   s.push(step('Recorrido de cabezas: a 0', 3, (o) => heads(o, 0)), step('Recorrido de cabezas: a 255', 4, (o) => heads(o, 255), false));
   s.push(step('Giro a 0', 5, (o) => { o[C.pan] = 0; }), step('Giro a 255', 7, (o) => { o[C.pan] = 255; }, false), step('Giro a 128', 5, null, false));
   s.push(step('Giro lento: a 0', 8, (o) => { o[C.pan] = 0; o[C.speed] = 128; }, false), step('Giro lento: a 255', 12, (o) => { o[C.pan] = 255; o[C.speed] = 128; }, false));
-  s.push(step('Inclinación general 40', 4, (o) => { o[C.tilt] = 40; }), step('Inclinación general 215', 4, (o) => { o[C.tilt] = 215; }));
+  s.push(step('Todas juntas 40', 4, (o) => { o[C.tilt] = 40; }), step('Todas juntas 215', 4, (o) => { o[C.tilt] = 215; }));
   for (let v = 20; v <= 240; v += 20) s.push(step(`Efecto de movimiento ${v}`, 8, (o) => { o[C.yfx] = v; }));
   return s;
 }

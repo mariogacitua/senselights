@@ -10,19 +10,24 @@ Teclas en la pestaña Luces: `S` estrobo (mantener) · `B` blackout · `C` conge
 
 ## Estado
 - [x] Etapa 1: audio, motor de luces, emulador, controles en vivo.
-- [x] Modo de 17 canales medido con la cámara: forma de la luz, motores, 12 efectos de movimiento, 30 efectos de aros, colores, estrobo y dimmer.
-- [x] Salida real por RY-AI2 (Bluetooth), modos 17 y 31 canales. **La salida desde la app aún no se prueba con la luz** (las tramas son las mismas que sí funcionan desde Python).
+- [x] Modos de 17 y 31 canales medidos con la cámara contra el equipo real.
+- [x] Salida real por RY-AI2 (Bluetooth). **La salida desde la app aún no se prueba con la luz** (las tramas son las mismas que sí funcionan desde Python).
 - [ ] Enttec DMX USB Pro / Open DMX por USB.
 - [ ] Etapa 3: visuales en la misma página.
 
-## Calibrar la luz
-Abriendo la app desde este computador, el video de cada secuencia queda en `referencia/` (desde la web publicada se descarga).
+## La luz, medida
+- **31CH, canal 3:** solo en 0 obedecen las cabezas por separado; desde 1, las seis siguen al canal 3.
+- **Cabezas:** Y1-Y3 son la columna derecha de atrás al frente; Y4-Y6 la izquierda del frente hacia atrás. El frente es el lado de la pantalla.
+- **Canal de dimmer:** sin él no enciende nada, ni láseres ni dorada. No atenúa los láseres: su brillo lo da su propio canal.
+- **Estrobo:** afecta a todo, incluidos dorada y láseres.
+- **Velocidad XY:** frena el giro y la inclinación, no los efectos de movimiento. En 255 casi no se mueve.
+- **Macro:** 52-204 show automático del equipo; 205-255 con su micrófono. La app no lo usa.
+- **Giro:** al subir el valor gira en sentido antihorario visto desde arriba.
 
 ## Límites conocidos
-- El modo de 31 canales sigue el manual; falta medirlo con la luz.
 - Los efectos de aros del emulador reproducen unos 4 segundos reales de cada uno, en bucle; los más largos no se ven completos.
-- Los efectos de movimiento son un ajuste a lo medido (ritmo, orden entre cabezas y recorrido), no cuadro por cuadro. Se midieron con velocidad XY en 0.
-- Los láseres no se filmaron (para no dañar la cámara): su dibujo es ilustrativo. Tampoco está confirmado hacia qué lado gira el canal 1.
+- Los efectos de movimiento son un ajuste a lo medido (ritmo, orden entre cabezas y recorrido), no cuadro por cuadro.
+- El estrobo sobre 200 es una estimación: la cámara no alcanza a contar los destellos.
 - No adivina el futuro: un drop se reconoce cuando vuelve el bombo.
 - En una mezcla, un tema nuevo solo se detecta por silencio o cambio de tempo; para lo demás está el botón.
 

@@ -12,8 +12,16 @@ const WHITE = [255, 255, 255], AMBER = [255, 176, 40], OFF = [0, 0, 0];
 const PALETTE_CYCLE = [[255, 30, 30], [30, 255, 60], [40, 80, 255], [255, 210, 30], [255, 30, 220], [30, 220, 255]];
 const PAN_FRONT = (128 / 255) * 540; // con este giro las dos columnas quedan de frente
 
-// estrobo: [valor del canal, destellos por segundo] medidos
-const STROBE = [[5, 0.53], [60, 1.36], [130, 4.3], [200, 10], [255, 10.5]];
+// estrobo: [valor del canal, destellos por segundo]. Sobre 200 es una estimación: la cámara (30 cuadros) no alcanza.
+const STROBE = [[5, 0.6], [30, 0.8], [60, 1.2], [100, 2.2], [130, 4], [170, 7.2], [200, 11], [230, 15], [255, 18]];
+// velocidad de los motores según el canal 2: [valor, grados por segundo] al girar
+const MOTOR = [[0, 300], [64, 260], [128, 130], [192, 50], [255, 7]];
+export function motorSpeed(v) {
+  const j = MOTOR.findIndex((p) => p[0] >= v);
+  if (j <= 0) return MOTOR[0][1];
+  const [a, sa] = MOTOR[j - 1], [b, sb] = MOTOR[j];
+  return sa + ((sb - sa) * (v - a)) / (b - a);
+}
 export function strobeHz(v) {
   if (v < 5) return 0;
   const j = STROBE.findIndex((p) => p[0] >= v);
@@ -64,14 +72,14 @@ export class Emulator {
   step(s, dt) {
     this.t += dt;
     this.ringTime += dt * ringRate(s.stripSpeed);
-    // motores medidos: giro ~360°/s e inclinación ~220°/s con velocidad XY en 0; más alto = más lento
-    const slow = 1 / (1 + s.speed / 64);
+    const rate = motorSpeed(s.speed);
     const approach = (cur, goal, speed) => cur + clamp(goal - cur, -speed * dt, speed * dt);
-    this.pan = approach(this.pan, (s.pan / 255) * 540 - PAN_FRONT, 360 * slow);
+    this.pan = approach(this.pan, (s.pan / 255) * 540 - PAN_FRONT, rate);
     const pattern = PATTERNS[s.effect];
     for (const h of HEADS) {
       const goal = s.heads ? s.heads[h.i] : headAngle(h, s.effect, s.base, pattern ? this.t / pattern.period : 0);
-      this.tilts[h.i] = approach(this.tilts[h.i], goal, 220 * slow);
+      // los efectos de la luz van a su propio ritmo: el canal de velocidad no los frena
+      this.tilts[h.i] = approach(this.tilts[h.i], goal, pattern ? 300 : rate * 0.93);
     }
     this.phase = s.strobe >= 5 ? this.phase + dt * strobeHz(s.strobe) : 0;
   }
@@ -98,7 +106,7 @@ export class Emulator {
       g.fillStyle = gr; g.beginPath(); g.arc(p.x, p.y, r, 0, TAU); g.fill();
     };
 
-    const gate = s.strobe >= 5 && this.flashes ? (frac(this.phase) < Math.min(0.5, strobeHz(s.strobe) * 0.035) ? 1 : 0) : 1;
+    const gate = s.strobe >= 5 && this.flashes ? (frac(this.phase) < Math.min(0.65, strobeHz(s.strobe) * 0.035) ? 1 : 0) : 1;
     // el dimmer manda sobre todo: sin él no encienden ni los aros ni la bola ni la dorada
     const dim = (s.dim / 255) * gate;
     const beam = s.beam, rgb = s.beam ?? OFF;
@@ -198,9 +206,9 @@ export class Emulator {
       }
       g.globalCompositeOperation = 'source-over';
     }
-    // láseres (sin filmar, para no dañar la cámara: el dibujo es ilustrativo)
+    // láseres: el rojo sale atrás y el verde al medio; encienden solo con el dimmer sobre 0. El abanico es ilustrativo.
     g.globalCompositeOperation = 'lighter';
-    for (const [value, color, z, seed] of [[s.laserR, [255, 20, 20], 0.05, 1], [s.laserG, [20, 255, 60], 0.35, 41]]) {
+    for (const [value, color, z, seed] of [[dim ? s.laserR : 0, [255, 20, 20], -0.75, 1], [dim ? s.laserG : 0, [20, 255, 60], 0.3, 41]]) {
       if (!value) continue;
       const from = P(0, 0.2, z);
       for (let i = 0; i < 8; i++) {

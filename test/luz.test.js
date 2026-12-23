@@ -1,7 +1,7 @@
 // Lo medido en la luz: que las definiciones estén completas y coherentes.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Y_EFFECTS, yEffectOf, stripIndex } from '../src/fixture/piratesix.js';
+import { Y_EFFECTS, yEffectOf, stripIndex, MODES, HEAD_CHANNEL } from '../src/fixture/piratesix.js';
 import { PATTERNS, HEADS, LIMITS, headAngle } from '../src/fixture/movimientos.js';
 import { RING_PATTERNS, SECTORS } from '../src/fixture/patrones-aros.js';
 import { ringColors, strobeHz } from '../src/emulator/emulator.js';
@@ -27,7 +27,19 @@ test('los 30 efectos de aros traen su patrón completo', () => {
   });
 });
 
-test('el estrobo va de medio destello a unos 10 por segundo', () => {
+test('el estrobo va de medio destello a unos 18 por segundo', () => {
   assert.equal(strobeHz(0), 0);
-  assert.ok(strobeHz(5) < 1 && strobeHz(200) === 10 && strobeHz(255) < 11);
+  assert.ok(strobeHz(5) < 1 && strobeHz(200) === 11 && strobeHz(255) === 18);
+});
+
+test('31 canales: canal 3 en 0 y cada cabeza en su canal medido', () => {
+  const M = MODES[31];
+  const intent = { pan: 128, speed: 0, tilt: 128, heads: [-80, -40, 0, 20, 40, 80], dim: 255, strobe: 0, beam: 'rojo', strip: null, ball: null, stripFx: 0, stripSpeed: 0, laserR: 0, laserG: 0, gold: 0 };
+  const o = M.encode(intent);
+  assert.equal(o[M.ch.tilt], 0);
+  assert.deepEqual([...HEAD_CHANNEL].sort(), [0, 1, 2, 3, 4, 5]);
+  M.decode(o).heads.forEach((a, i) => assert.ok(Math.abs(a - intent.heads[i]) < 1, `cabeza ${i}: ${a}`));
+  assert.ok(o[M.ch.head + 5] < 20, 'izquierda atrás es Y6');
+  o[M.ch.tilt] = 200;
+  assert.equal(M.decode(o).heads, null);
 });
