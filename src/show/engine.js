@@ -12,6 +12,7 @@ const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 const byte = (v) => Math.round(clamp(v, 0, 255));
 const flat = () => [0, 0, 0, 0, 0, 0];
 const frac = (v) => v - Math.floor(v);
+const STROBE_MAX = 16; // golpes de estrobo automático antes de descansar
 
 export const DEFAULT_LIVE = {
   style: 'auto', palette: 'auto', master: 1, moveSpeed: 1, strobeSpeed: 200,
@@ -37,6 +38,8 @@ export class Engine {
     this.catalog = {};                    // momentos y estrellas de cada escena
     this.director = new Director(() => this.rnd());
     this.playing = null;                  // escena del catálogo que está puesta
+    this.glide = null; this.pose = null;  // transición suave entre escenas
+    this.strobeLeft = STROBE_MAX; this.strobeAt = 0; this.strobeRest = false;
     this.newLook();
   }
 
@@ -99,6 +102,7 @@ export class Engine {
     // el ritmo de análisis depende de la frecuencia del audio (44.100 o 48.000 Hz)
     if (fps !== this.tracker.fps) this.tracker = new BeatTracker(fps);
     this.tracker.reset(); this.sections.reset(); this.director.reset();
+    Object.assign(this, { glide: null, pose: null, strobeLeft: STROBE_MAX, strobeAt: 0, strobeRest: false });
     Object.assign(this, { t: 0, lastPos: 0, flashUntil: 0, anchor: 0, chosen: false, history: [], features: null });
     this.intent = this.rest();
   }
@@ -186,7 +190,7 @@ export class Engine {
         dim = (0.15 + 0.8 * p) * chop;
         if (p > 0.6 && frac(pos) < 0.5) beam = 'blanco';
         ball = beam; strip = beam; stripFx = 185; yfx = 80; move = 'seno'; period = p < 0.5 ? 8 : 4; amp = 85;
-        if (p > 0.7 && s.lasers > 0) strobe = 135 + 95 * clamp((p - 0.7) / 0.3);
+        if (p > 0.7 && inSec < 16 && s.lasers > 0) strobe = 135 + 95 * clamp((p - 0.7) / 0.3);
         break;
       }
       case 'drop': {
@@ -260,22 +264,58 @@ export class Engine {
     const scene = this.director.update({ pos: u, listening, section: this.sections.name, beats: this.sections.beats, catalog: this.catalog, automatic: L.stage === 'catalogo' });
     if (scene) {
       this.playing = scene.key;
-      return { ...base, ...renderScene(scene.key, scene.u, PALETTES[this.paletteKey], u, L.stageFlip) };
+      const out = { ...base, ...renderScene(scene.key, scene.u, PALETTES[this.paletteKey], u, L.stageFlip) };
+      return { ...out, ...this.transition(scene.key, out, u) };
     }
     const m = L.stage && stageMove(L.stage, u, L.stageFlip);
     if (!m) return L.stage ? base : i;
-    const out = { ...base, pan: m.pan, heads: m.heads };
+    const out = { ...base, pan: m.pan, heads: m.heads, ...this.transition(m.key, m, u) };
     if (listening) { out.dim = byte(i.dim * m.luz); return out; }
     // sin audio: vista previa con los colores de la paleta
     const colors = PALETTES[this.paletteKey].colors, at = colors[Math.floor(u / 8) % colors.length];
     return { ...out, dim: byte(255 * m.luz * (0.45 + 0.55 * Math.exp(-4 * frac(u)))), strobe: 0, gold: 0, beam: at, strip: at, ball: colors[(Math.floor(u / 8) + 1) % colors.length], stripFx: 0 };
   }
 
+  /** Al cambiar de escena el cuerpo y las cabezas viajan desde donde estaban, sin saltos. */
+  transition(key, to, u) {
+    const prev = this.pose;
+    if (prev && prev.key !== key) {
+      const beats = clamp((Math.abs(to.pan - prev.pan) * 540) / 255 / 120, 1, 3);
+      // la explosión del drop abre las cabezas de golpe
+      this.glide = { pan: prev.pan, heads: prev.heads, start: u, beats, headBeats: key === 'explosion' ? 0 : 1 };
+    }
+    let { pan, heads } = to;
+    const g = this.glide;
+    if (g) {
+      const ease = (beats) => (beats ? 0.5 - 0.5 * Math.cos(Math.PI * clamp((u - g.start) / beats)) : 1);
+      const k = ease(g.beats), kh = ease(g.headBeats);
+      pan = Math.round(g.pan + (pan - g.pan) * k);
+      heads = heads.map((h, n) => g.heads[n] + (h - g.heads[n]) * kh);
+      if (u - g.start >= g.beats || u < g.start) this.glide = null;
+    }
+    this.pose = { key, pan, heads };
+    return { pan, heads };
+  }
+
+  /** El automático no puede dejar el estrobo pegado: 16 golpes seguidos como máximo y después descansa. */
+  limitStrobe(i) {
+    const beat = 60 / (this.tracker.bpm || 140);
+    const dt = clamp(this.t - this.strobeAt, 0, 0.2) / beat;
+    this.strobeAt = this.t;
+    const on = i.strobe > 0 && !this.strobeRest;
+    this.strobeLeft = clamp(this.strobeLeft + (on ? -dt : dt / 4), 0, STROBE_MAX);
+    if (this.strobeLeft <= 0) this.strobeRest = true;
+    else if (this.strobeLeft >= STROBE_MAX / 2) this.strobeRest = false;
+    // el golpe del drop y lo que lanzas a mano siempre pasan
+    if (this.strobeRest && i.strobe > 0 && this.sections.name !== 'drop' && !this.director.manual) return { ...i, strobe: 0 };
+    return i;
+  }
+
   /** Controles en vivo encima del automático. */
   apply() {
     const L = this.live, M = this.mode, C = M.ch, c = this.channels;
     if (!(L.freeze && !this.scene)) {
-      if (this.scene) c.set(this.scene); else M.encode(this.staged(this.intent), c);
+      if (this.scene) c.set(this.scene); else M.encode(this.limitStrobe(this.staged(this.intent)), c);
     }
     const o = this.output;
     o.set(c);

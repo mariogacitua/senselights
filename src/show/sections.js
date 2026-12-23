@@ -10,6 +10,9 @@ function slope(ys) {
   return den ? num / den : 0;
 }
 
+// dB de subgrave bajo lo normal del tema: con más de SALE el bombo ya no está; para darlo por vuelto se exige quedar a menos de VUELVE
+const SUB_SALE = 14, SUB_VUELVE = 6;
+
 export class SectionTracker {
   constructor() { this.reset(); }
 
@@ -31,12 +34,13 @@ export class SectionTracker {
     this.loudSince = null;
     this.lastStrong = -9;
     this.recent = [];
+    this.recentSub = [];
     this.lastEval = 0;
     this.hiMean = 0; this.hiPrev = 0; this.hiPrev2 = 0; this.hiLast = -9;
     this.clearAcc();
   }
 
-  clearAcc() { this.acc = { low: 0, bass: -120, mid: 0, high: 0, db: 0, cent: 0, n: 0, onsets: 0 }; }
+  clearAcc() { this.acc = { low: 0, sub: -120, bass: -120, mid: 0, high: 0, db: 0, cent: 0, n: 0, onsets: 0 }; }
 
   go(name, events, extra = {}) {
     if (this.name === name) return;
@@ -83,13 +87,16 @@ export class SectionTracker {
     const a = this.acc;
     a.low = Math.max(a.low, f.fluxLow);
     a.bass = Math.max(a.bass, f.bass);
+    a.sub = Math.max(a.sub, f.sub);
     a.mid += f.mid; a.high += f.high; a.db += f.db; a.cent += Math.log2(Math.max(100, f.centroid)); a.n++;
 
     // drop al instante: en un break, el primer bombo fuerte
     // el salto del bombo se ve un par de cuadros antes que su energía: se miran juntos
     this.recent.push(f.fluxLow);
     if (this.recent.length > 6) this.recent.shift();
-    if ((this.name === 'break' || this.name === 'subida') && this.ref && Math.max(...this.recent) > 0.6 * this.ref.kick && f.bass > this.ref.bass - 6 && f.t - this.lastStrong > 0.25) {
+    this.recentSub.push(f.sub);
+    if (this.recentSub.length > 12) this.recentSub.shift();
+    if ((this.name === 'break' || this.name === 'subida') && this.ref && Math.max(...this.recent) > 0.6 * this.ref.kick && f.bass > this.ref.bass - 6 && Math.max(...this.recentSub) > this.ref.sub - SUB_VUELVE && f.t - this.lastStrong > 0.25) {
       const pos = this.noKick + clamp((f.t - this.lastEval) / P, 0, 1);
       const onPhrase = Math.abs(pos - 4 * Math.round(pos / 4)) < 0.75;
       const twice = f.t - this.lastStrong < 1.4 * P;
@@ -106,7 +113,7 @@ export class SectionTracker {
     this.lastEval = beat.t;
     const a = this.acc;
     if (!a.n) return;
-    const s = { low: a.low, bass: a.bass, mid: a.mid / a.n, high: a.high / a.n, db: a.db / a.n, cent: a.cent / a.n, onsets: a.onsets };
+    const s = { low: a.low, sub: a.sub, bass: a.bass, mid: a.mid / a.n, high: a.high / a.n, db: a.db / a.n, cent: a.cent / a.n, onsets: a.onsets };
     this.clearAcc();
     if (this.name === 'silencio') return;
     this.beats++;
@@ -114,20 +121,22 @@ export class SectionTracker {
     if (!this.ref) {
       if (s.db > -50) this.warm.push(s);
       if (this.warm.length >= 8) {
-        this.ref = { kick: pct(this.warm.map((w) => w.low), 0.75), bass: pct(this.warm.map((w) => w.bass), 0.75), high: mean(this.warm.map((w) => w.high)) };
+        this.ref = { kick: pct(this.warm.map((w) => w.low), 0.75), bass: pct(this.warm.map((w) => w.bass), 0.75), sub: pct(this.warm.map((w) => w.sub), 0.75), high: mean(this.warm.map((w) => w.high)) };
       }
       return;
     }
 
-    const kick = s.low > 0.4 * this.ref.kick && s.bass > this.ref.bass - 9;
+    // el subgrave se mira aparte: en varios breaks desaparece el bombo pero queda un bajo más agudo
+    const open = this.name !== 'break' && this.name !== 'subida';
+    const kick = s.low > 0.4 * this.ref.kick && s.bass > this.ref.bass - 9 && s.sub > this.ref.sub - (open ? SUB_SALE : SUB_VUELVE);
     s.kick = kick;
     this.hist.push(s);
     if (this.hist.length > 32) this.hist.shift();
 
-    const open = this.name !== 'break' && this.name !== 'subida';
     if (kick && open) {
       this.ref.kick += 0.05 * (s.low - this.ref.kick);
       this.ref.bass += 0.05 * (s.bass - this.ref.bass);
+      this.ref.sub += 0.05 * (s.sub - this.ref.sub);
       this.ref.high += 0.05 * (s.high - this.ref.high);
     }
     this.noKick = kick ? (open ? 0 : this.noKick) : this.noKick + 1;

@@ -80,3 +80,12 @@ test('congelar mantiene la escena aunque siga la música', () => {
   eng.apply();
   assert.deepEqual(Array.from(eng.output), before);
 });
+
+test('el estrobo automático nunca queda pegado, pero el que pides tú sí', () => {
+  const eng = new Engine({ mode: 31 }, { seed: 7 });
+  const prender = () => { let n = 0; for (let t = 0; t < 30; t += 0.02) { eng.t = t; if (eng.limitStrobe({ strobe: 200 }).strobe) n++; else break; } return n * 0.02; };
+  const seguidos = prender();
+  assert.ok(seguidos > 5 && seguidos < 8, `${seguidos} s`); // 16 golpes a 140 BPM = 6,9 s
+  eng.director.trigger('torbellino', Infinity);
+  assert.equal(eng.limitStrobe({ strobe: 200 }).strobe, 200);
+});

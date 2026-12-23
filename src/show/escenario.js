@@ -22,13 +22,13 @@ export const STAGE_EFFECTS = {
   aperturaH: { name: 'Apertura horizontal', desc: 'La misma apertura, hacia los lados', fn: (u) => ({ pan: HORIZONTAL, heads: abrir(52 * suave(u / 8)) }) },
   olaH: { name: 'Ola horizontal', desc: 'La onda corre de lado a lado', fn: (u) => ({ pan: HORIZONTAL, heads: ola(u, 42) }) },
   giro: { name: 'Giro alrededor tuyo', desc: 'Abiertas, girando como rueda detrás de ti', fn: (u) => ({ pan: vaiven(u, 16), heads: abrir(40) }) },
-  reloj: { name: 'Reloj', desc: 'Las seis juntas como una manecilla: un paso por golpe, 16 hacia un lado y 16 de vuelta', fn: (u) => ({ pan: grados(240 - 30 * tictac(u)), heads: porCabeza((h, fila) => 42 - fila * 10) }) },
+  reloj: { name: 'Reloj', desc: 'Las seis juntas como una manecilla: un paso por golpe, 16 hacia un lado y 16 de vuelta', fn: (u) => ({ pan: grados(240 - 30 * tictac(u + 8)), heads: porCabeza((h, fila) => 42 - fila * 10) }) },
   torbellino: { name: 'Torbellino', desc: 'Giro y onda al mismo tiempo', fn: (u) => ({ pan: vaiven(u, 24), heads: ola(u, 45) }) },
-  latido: { name: 'Latido', desc: 'Cerradas, y en cada bombo se abren de golpe', fn: (u) => ({ pan: 128, heads: abrir(50 * Math.exp(-2.6 * frac(u))) }) },
+  latido: { name: 'Latido', desc: 'Cerradas, y en cada bombo se abren de golpe', fn: (u) => ({ pan: 128, heads: abrir(34 * Math.exp(-2.6 * frac(u))) }) },
   tijera: { name: 'Tijera', desc: 'Un lado sube mientras el otro baja y se cruzan', fn: (u) => ({ pan: 128, heads: porCabeza((h, fila, lado) => 36 * lado * sin(u / 4)) }) },
   estrella: { name: 'Estrella', desc: 'Apertura en diagonal, cambiando de diagonal cada 8 golpes', fn: (u) => ({ pan: grados(Math.floor(u / 8) % 2 ? -45 : 45), heads: abrir(50 * suave(u / 4)) }) },
   corona: { name: 'Corona', desc: 'Todo arriba, haciendo un halo sobre tu cabeza (para breaks)', fn: (u) => ({ pan: grados(14 * sin(u / 16)), heads: porCabeza((h, fila) => 40 - fila * 18 + 5 * sin(u / 8)) }) },
-  barrido: { name: 'Cortina', desc: 'Todas paralelas barriendo del piso al techo', fn: (u) => ({ pan: 128, heads: porCabeza(() => 45 * sin(u / 8)) }) },
+  barrido: { name: 'Cortina', desc: 'Todas paralelas barriendo de la altura de la gente al techo', fn: (u) => ({ pan: 128, heads: porCabeza(() => 15 + 28 * sin(u / 8)) }) },
   amanecer: {
     name: 'Amanecer', desc: 'Para la subida: nacen abajo, suben detrás de ti y estallan abiertas',
     fn: (u) => {

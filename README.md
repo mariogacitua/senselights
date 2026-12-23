@@ -16,7 +16,7 @@ Teclas en la pestaña Luces: `S` estrobo (mantener) · `B` blackout · `C` conge
 - [ ] Etapa 3: visuales en la misma página.
 
 ## Catálogo de escenas
-Cada escena es una combinación fija de movimiento, luz y estrobo, con los momentos en que puede entrar (groove, break, drop…). En **Luces → Escenario → Catálogo (en vivo)** la app elige al azar entre las del momento: las de más estrellas salen más y no repite la anterior. Las estrellas y momentos se ajustan en la pestaña **Catálogo**. Pensado para la luz en trípode detrás del DJ, en 31CH y con los láseres apagados; falta probarlo con la luz montada.
+Cada escena es una combinación fija de movimiento, luz y estrobo, con los momentos en que puede entrar (groove, break, drop…). En **Luces → Escenario → Catálogo (en vivo)** la app elige al azar entre las del momento: las de más estrellas salen más y no repite la anterior. Cada escena dura una frase (32 golpes), cada 64 golpes hay un acento de 4, y al cambiar los motores viajan sin saltos. El estrobo automático nunca pasa de 16 golpes seguidos. Las estrellas y momentos se ajustan en la pestaña **Catálogo**. Pensado para la luz en trípode detrás del DJ, en 31CH y con los láseres apagados; falta probarlo con la luz montada.
 
 ## La luz, medida
 - **31CH, canal 3:** solo en 0 obedecen las cabezas por separado; desde 1, las seis siguen al canal 3.

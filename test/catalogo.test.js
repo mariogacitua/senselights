@@ -15,18 +15,18 @@ test('cada momento tiene al menos una escena y todas entregan valores válidos',
   }
 });
 
-test('en el groove rota cada 16 golpes sin repetir, y el drop entra al tiro', () => {
+test('en el groove rota cada 32 golpes sin repetir, y el drop entra al tiro', () => {
   let n = 0;
   const d = new Director(() => (n = (n + 0.37) % 1));
   let previa = vivo(d, 0, 'groove', 0).key;
-  assert.equal(vivo(d, 15, 'groove', 15).key, previa);
-  for (let pos = 16; pos <= 160; pos += 16) {
+  assert.equal(vivo(d, 31, 'groove', 31).key, previa);
+  for (let pos = 32; pos <= 320; pos += 32) {
     const { key } = vivo(d, pos, 'groove', 8);
     assert.notEqual(key, previa);
     previa = key;
   }
-  assert.equal(vivo(d, 161, 'drop', 0).key, 'explosion');
-  assert.equal(vivo(d, 169, 'drop', 8).key, 'rueda');
+  assert.equal(vivo(d, 321, 'drop', 0).key, 'explosion');
+  assert.ok(scenesFor('dropSigue', {}).includes(vivo(d, 329, 'drop', 8).key));
 });
 
 test('una escena a mano manda y al terminar vuelve el automático', () => {
@@ -42,4 +42,13 @@ test('una escena a mano manda y al terminar vuelve el automático', () => {
 test('una escena sin momentos no entra sola', () => {
   const catalog = { brasa: { stars: 3, moments: [] } };
   assert.ok(!scenesFor('intro', catalog).includes('brasa'));
+});
+
+test('el acento de frase pasa por encima y vuelve la misma escena', () => {
+  const d = new Director(() => 0);
+  vivo(d, 40, 'groove', 40);
+  assert.equal(vivo(d, 64, 'groove', 64).key, 'estrella');
+  const base = d.auto.key; // lo que quedó debajo del acento
+  assert.notEqual(base, 'estrella');
+  assert.equal(vivo(d, 69, 'groove', 69).key, base);
 });

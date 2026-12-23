@@ -25,7 +25,7 @@ export class Analyzer {
     this.sin = Float32Array.from({ length: N / 2 }, (_, i) => Math.sin((-2 * Math.PI * i) / N));
     const hz = sampleRate / N;
     const bins = (lo, hi) => [Math.max(1, Math.round(lo / hz)), Math.min(N / 2 - 1, Math.round(hi / hz))];
-    this.b = { bass: bins(30, 130), low: bins(30, 150), mid: bins(250, 2500), high: bins(3000, 12000), all: bins(30, 9000) };
+    this.b = { sub: bins(30, 65), bass: bins(30, 130), low: bins(30, 150), mid: bins(250, 2500), high: bins(3000, 12000), all: bins(30, 9000) };
   }
 
   get fps() { return this.sr / HOP; }
@@ -70,10 +70,11 @@ export class Analyzer {
     }
     this.fft();
     const scale = 4 / N;
-    let eBass = 0, eMid = 0, eHigh = 0, fluxLow = 0, fluxAll = 0, fluxHigh = 0, num = 0, den = 0;
+    let eSub = 0, eBass = 0, eMid = 0, eHigh = 0, fluxLow = 0, fluxAll = 0, fluxHigh = 0, num = 0, den = 0;
     for (let k = 1; k <= b.high[1]; k++) {
       const amp = Math.hypot(re[k], im[k]) * scale;
       const e = amp * amp;
+      if (k >= b.sub[0] && k <= b.sub[1]) eSub += e;
       if (k >= b.bass[0] && k <= b.bass[1]) eBass += e;
       if (k >= b.mid[0] && k <= b.mid[1]) eMid += e;
       if (k >= b.high[0]) eHigh += e;
@@ -93,7 +94,7 @@ export class Analyzer {
       t: (this.total - N / 4) / this.sr,
       db: db(this.hopSq / HOP),
       peak: this.hopPeak,
-      bass: db(eBass), mid: db(eMid), high: db(eHigh),
+      sub: db(eSub), bass: db(eBass), mid: db(eMid), high: db(eHigh),
       fluxLow: fluxLow / (b.low[1] - b.low[0] + 1),
       fluxAll: fluxAll / (b.all[1] - b.all[0] + 1),
       fluxHigh: fluxHigh / (b.high[1] - b.high[0] + 1),
