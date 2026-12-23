@@ -5,6 +5,8 @@ import { SectionTracker } from './sections.js';
 import { PALETTES, STYLES, stylesForBpm } from './looks.js';
 import { MODES, yEffectOf } from '../fixture/piratesix.js';
 import { HEADS, headAngle } from '../fixture/movimientos.js';
+import { stageMove } from './escenario.js';
+import { Director, renderScene } from './catalogo.js';
 
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 const byte = (v) => Math.round(clamp(v, 0, 255));
@@ -13,7 +15,7 @@ const frac = (v) => v - Math.floor(v);
 
 export const DEFAULT_LIVE = {
   style: 'auto', palette: 'auto', master: 1, moveSpeed: 1, strobeSpeed: 200,
-  lead: 0.04, panHome: 128, mode: 17, blackout: false, freeze: false, strobeHold: false,
+  lead: 0.04, panHome: 128, mode: 17, stage: '', stageFlip: false, blackout: false, freeze: false, strobeHold: false,
 };
 
 export class Engine {
@@ -32,6 +34,9 @@ export class Engine {
     this.phrases = 0; this.panPhase = 0; this.lastPos = 0; this.t = 0; this.flashUntil = 0; this.level = 0; this.chosen = false;
     this.history = [];                    // [t, sección, energía] para la línea de tiempo
     this.look = null;
+    this.catalog = {};                    // momentos y estrellas de cada escena
+    this.director = new Director(() => this.rnd());
+    this.playing = null;                  // escena del catálogo que está puesta
     this.newLook();
   }
 
@@ -90,8 +95,10 @@ export class Engine {
   }
 
   /** Al cambiar de fuente de audio se olvida todo lo escuchado. */
-  resetAudio() {
-    this.tracker.reset(); this.sections.reset();
+  resetAudio(fps = this.tracker.fps) {
+    // el ritmo de análisis depende de la frecuencia del audio (44.100 o 48.000 Hz)
+    if (fps !== this.tracker.fps) this.tracker = new BeatTracker(fps);
+    this.tracker.reset(); this.sections.reset(); this.director.reset();
     Object.assign(this, { t: 0, lastPos: 0, flashUntil: 0, anchor: 0, chosen: false, history: [], features: null });
     this.intent = this.rest();
   }
@@ -104,6 +111,7 @@ export class Engine {
 
   handle(events) {
     for (const e of events) {
+      if (e.type === 'drop' && this.director.manual?.key === 'corte') this.director.trigger(null);
       if (e.type === 'tema') this.newTrack();
       else if (e.type === 'drop' || e.type === 'break') {
         // después de un break largo, el drop estrena paleta
@@ -239,11 +247,35 @@ export class Engine {
     this.apply();
   }
 
+  /** Con la luz en trípode detrás del DJ: manda el efecto o la escena elegida; los colores salen de la paleta del tema. */
+  staged(i) {
+    const L = this.live;
+    this.playing = null;
+    if (this.mode.id !== 31 || (!L.stage && !this.director.manual)) return i;
+    const bpm = this.tracker.bpm || 140;
+    const listening = this.features && this.t - this.features.t < 0.5;
+    const u = listening && this.tracker.bpm ? this.tracker.position(this.t + L.lead) : (this.t * bpm) / 60;
+    // a la altura de la cabeza los láseres dan en los ojos: en el escenario van apagados
+    const base = { ...i, yfx: 0, speed: 0, tilt: 128, laserR: 0, laserG: 0 };
+    const scene = this.director.update({ pos: u, listening, section: this.sections.name, beats: this.sections.beats, catalog: this.catalog, automatic: L.stage === 'catalogo' });
+    if (scene) {
+      this.playing = scene.key;
+      return { ...base, ...renderScene(scene.key, scene.u, PALETTES[this.paletteKey], u, L.stageFlip) };
+    }
+    const m = L.stage && stageMove(L.stage, u, L.stageFlip);
+    if (!m) return L.stage ? base : i;
+    const out = { ...base, pan: m.pan, heads: m.heads };
+    if (listening) { out.dim = byte(i.dim * m.luz); return out; }
+    // sin audio: vista previa con los colores de la paleta
+    const colors = PALETTES[this.paletteKey].colors, at = colors[Math.floor(u / 8) % colors.length];
+    return { ...out, dim: byte(255 * m.luz * (0.45 + 0.55 * Math.exp(-4 * frac(u)))), strobe: 0, gold: 0, beam: at, strip: at, ball: colors[(Math.floor(u / 8) + 1) % colors.length], stripFx: 0 };
+  }
+
   /** Controles en vivo encima del automático. */
   apply() {
     const L = this.live, M = this.mode, C = M.ch, c = this.channels;
     if (!(L.freeze && !this.scene)) {
-      if (this.scene) c.set(this.scene); else M.encode(this.intent, c);
+      if (this.scene) c.set(this.scene); else M.encode(this.staged(this.intent), c);
     }
     const o = this.output;
     o.set(c);

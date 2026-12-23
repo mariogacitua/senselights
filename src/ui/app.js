@@ -1,7 +1,11 @@
 import { AudioInput } from '../audio/capture.js';
+import { HOP } from '../audio/dsp.js';
 import { Engine } from '../show/engine.js';
 import { PALETTES, STYLES } from '../show/looks.js';
 import { Emulator } from '../emulator/emulator.js';
+import { Stage, CAMERAS } from '../emulator/escenario.js';
+import { STAGE_EFFECTS } from '../show/escenario.js';
+import { SCENES, MOMENTS, sceneSettings } from '../show/catalogo.js';
 import { COLORS, MODES } from '../fixture/piratesix.js';
 import { RyOutput, ticker } from '../salida/ry.js';
 import { setupCalibration } from './calibrar.js';
@@ -17,7 +21,12 @@ for (const k of ['style', 'palette']) {
 const engine = new Engine(state.live);
 const emulator = new Emulator($('emu'));
 emulator.flashes = state.flashes;
+const stage = new Stage($('emu'));
+stage.flashes = state.flashes;
 const persist = () => store.save(state, engine.live);
+const catStage = new Stage($('catEmu'));
+catStage.flashes = state.flashes;
+engine.catalog = state.catalog ??= {};
 
 let lastFrameAt = 0;
 let peakHold = -90, clipUntil = 0;
@@ -45,12 +54,14 @@ function showTab(name) {
   for (const b of $('tabs').children) b.setAttribute('aria-selected', b.dataset.tab === name);
   for (const s of document.querySelectorAll('.tab')) s.classList.toggle('on', s.id === `tab-${name}`);
   history.replaceState(null, '', `#${name}`);
+  // al salir del catálogo se suelta la escena que se estaba probando
+  if (name !== 'catalogo' && engine.director.manual?.beats === Infinity) engine.director.trigger(null);
 }
 $('tabs').addEventListener('click', (e) => e.target.dataset.tab && showTab(e.target.dataset.tab));
 
 // ---- audio ----
 function sourceChanged(label) {
-  engine.resetAudio();
+  engine.resetAudio(audio.ctx ? audio.ctx.sampleRate / HOP : undefined);
   peakHold = -90;
   $('srcName').textContent = label;
   $('btnListen').textContent = audio.kind ? 'Detener' : 'Escuchar';
@@ -275,7 +286,7 @@ ticker(() => { if (output.connected || calibration.active) output.send(currentCh
 
 // ---- configuración ----
 $('flashes').checked = state.flashes;
-$('flashes').onchange = (e) => { state.flashes = emulator.flashes = e.target.checked; persist(); };
+$('flashes').onchange = (e) => { state.flashes = emulator.flashes = stage.flashes = catStage.flashes = e.target.checked; persist(); };
 $('btnExport').onclick = () => { persist(); store.exportFile(state); };
 $('import').onchange = async (e) => {
   const file = e.target.files[0];
@@ -285,16 +296,76 @@ $('import').onchange = async (e) => {
     const { state: next, kind } = store.parseImport(await file.text(), state);
     Object.assign(state, next);
     Object.assign(L, state.live);
-    emulator.flashes = $('flashes').checked = state.flashes;
+    emulator.flashes = stage.flashes = catStage.flashes = $('flashes').checked = state.flashes;
+    engine.catalog = state.catalog ??= {};
     releaseScene();
     engine.setMode(L.mode);
     $('mode').value = String(engine.mode.id);
     $('address').value = output.address = state.address;
     store.save(state);
-    paint(); paintSliders(); buildChannels(); paintScenes();
+    paint(); paintSliders(); buildChannels(); paintScenes(); paintStage(); paintCatalog();
     toast(kind === 'visuales' ? 'Guardé los datos de tus visuales para cuando se unan (etapa 3)' : 'Configuración importada');
   } catch (err) { toast(err instanceof SyntaxError ? 'Ese archivo no se puede leer' : err.message); }
 };
+
+// ---- escenario (luz en trípode detrás del DJ) ----
+L.view ||= 'equipo';
+L.camera ||= 'publico';
+const chip = (parent, key, text, onclick) => { const b = el('button', { textContent: text, onclick }); b.dataset.key = key; $(parent).append(b); };
+for (const [key, c] of Object.entries(CAMERAS)) chip('cameras', key, c.name, () => { L.camera = key; persist(); paintStage(); });
+function pickEffect(key) {
+  if (key && engine.mode.id !== 31) { setMode(31); toast('Estos efectos mueven cada cabeza: pasé a 31 canales. La luz también debe estar en 31CH.'); }
+  L.stage = key; persist(); paintStage();
+}
+for (const [key, name] of [['', 'Automático'], ['catalogo', 'Catálogo (en vivo)'], ['todos', 'Recorrer todos'], ...Object.entries(STAGE_EFFECTS).map(([k, f]) => [k, f.name])]) chip('stageFx', key, name, () => pickEffect(key));
+function paintStage() {
+  const on = L.view === 'escenario';
+  $('stagePanel').hidden = !on;
+  for (const b of $('views').children) b.classList.toggle('on', b.dataset.view === L.view);
+  for (const b of $('cameras').children) b.classList.toggle('on', b.dataset.key === L.camera);
+  for (const b of $('stageFx').children) b.classList.toggle('on', b.dataset.key === (L.stage || ''));
+  $('stageFlip').checked = !!L.stageFlip;
+  $('stageDesc').textContent = STAGE_EFFECTS[L.stage]?.desc ?? (L.stage === 'catalogo' ? 'Elige una escena aprobada según el momento de la música' : L.stage === 'todos' ? 'Cambia de efecto cada 16 golpes' : 'La app decide como siempre');
+  stage.camera = catStage.camera = L.camera;
+}
+$('views').onclick = (e) => { const v = e.target.dataset.view; if (v) { L.view = v; persist(); paintStage(); } };
+$('stageFlip').onchange = (e) => { L.stageFlip = e.target.checked; persist(); };
+paintStage();
+
+// ---- catálogo de escenas ----
+const needs31 = () => { if (engine.mode.id !== 31) { setMode(31); toast('Las escenas mueven cada cabeza: pasé a 31 canales. La luz también debe estar en 31CH.'); } };
+function playScene(key, beats) {
+  if (key) needs31();
+  engine.director.trigger(engine.director.manual?.key === key ? null : key, beats);
+}
+function editScene(key, change) {
+  state.catalog[key] = { ...sceneSettings(state.catalog, key), ...change };
+  persist(); paintCatalog();
+}
+function paintCatalog() {
+  $('catalog').replaceChildren(...Object.entries(SCENES).map(([key, s]) => {
+    const { stars, moments } = sceneSettings(state.catalog, key);
+    const go = el('button', { textContent: '▶ Probar', className: 'try', onclick: () => playScene(key, Infinity) });
+    go.dataset.scene = key;
+    const rate = el('span', { className: 'stars' }, ...[1, 2, 3, 4, 5].map((n) => el('button', { textContent: n <= stars ? '★' : '☆', ariaLabel: `${n} estrellas`, onclick: () => editScene(key, { stars: n }) })));
+    const chips = el('div', { className: 'chips' }, ...(s.manual ? [el('span', { className: 'hint', textContent: 'Solo con botón' })] : Object.entries(MOMENTS).map(([m, name]) =>
+      el('button', { textContent: name, className: moments.includes(m) ? 'on' : '', onclick: () => editScene(key, { moments: moments.includes(m) ? moments.filter((x) => x !== m) : [...moments, m] }) }))));
+    return el('div', { className: `panel card${moments.length || s.manual ? '' : ' off'}` },
+      el('div', { className: 'panel-head' }, el('b', { textContent: s.name }), rate, go),
+      el('p', { className: 'hint', textContent: moments.length || s.manual ? s.desc : `${s.desc}. No entra sola: asígnale un momento.` }), chips);
+  }));
+  // botones para lanzar en vivo: las que tienen momento, y el corte
+  $('liveScenes').replaceChildren(...Object.entries(SCENES).filter(([key, s]) => s.manual || sceneSettings(state.catalog, key).moments.length).map(([key, s]) => {
+    const b = el('button', { textContent: s.name, onclick: () => playScene(key) });
+    b.dataset.scene = key;
+    return b;
+  }));
+}
+function markPlaying() {
+  for (const b of document.querySelectorAll('[data-scene]')) b.classList.toggle('on', b.dataset.scene === engine.playing);
+  $('sceneNow').textContent = $('catNow').textContent = engine.playing ? SCENES[engine.playing].name : '';
+}
+paintCatalog();
 
 // ---- pantalla ----
 const SECTION = { silencio: ['silencio', '#3a3f4e'], groove: ['groove', '#3d7bd9'], break: ['break', '#6b46b8'], subida: ['subida', '#e8a23a'], drop: ['drop', '#ff2d3d'], peak: ['peak', '#ff5c9a'] };
@@ -324,10 +395,10 @@ function frame(now) {
   const out = currentChannels(now);
 
   if ($('tab-luces').classList.contains('on')) {
-    emulator.draw(engine.mode.decode(out), dt);
+    (L.view === 'escenario' ? stage : emulator).draw(engine.mode.decode(out), dt);
     const since = engine.beatAt == null ? 9 : engine.t - engine.beatAt;
     $('beatDot').classList.toggle('hit', live && since >= 0 && since < 0.12);
-    if (++tick % 6 === 0) {
+    if (tick % 6 === 0) {
       const sec = engine.sections.name;
       $('bpm').textContent = live && engine.tracker.bpm ? Math.round(engine.tracker.bpm) : '–';
       $('section').textContent = SECTION[sec][0];
@@ -343,6 +414,9 @@ function frame(now) {
       drawTimeline();
     }
   }
+
+  if ($('tab-catalogo').classList.contains('on')) catStage.draw(engine.mode.decode(out), dt);
+  if (++tick % 6 === 0) markPlaying();
 
   const bar = $('bigLvl'), clip = now < clipUntil;
   bar.style.width = $('miniLvl').style.width = meterWidth(peakHold);
@@ -362,7 +436,7 @@ function frame(now) {
 
 $('mode').value = String(engine.mode.id);
 paint(); paintSliders(); buildChannels(); paintScenes();
-showTab(['visuales', 'luces', 'config'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'luces');
+showTab(['visuales', 'luces', 'catalogo', 'config'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'luces');
 navigator.mediaDevices && listDevices();
 requestAnimationFrame(frame);
 

@@ -38,6 +38,13 @@ for (const bpm of [130, 143, 155]) {
   });
 }
 
+test('el tempo se mide bien con audio de 44.100 Hz', () => {
+  const rate = 44100, audio = synthTrack(rate, 140, [['groove', 48]]), an = new Analyzer(rate), eng = new Engine({}, { seed: 7 });
+  eng.resetAudio(an.fps); // como en la app: el motor parte asumiendo 48.000 Hz
+  for (let i = 0; i < audio.length; i += HOP) for (const f of an.push(audio.subarray(i, i + HOP))) eng.feed(f);
+  assert.ok(Math.abs(eng.tracker.bpm - 140) < 1, `bpm ${eng.tracker.bpm}`);
+});
+
 test('el break queda cada vez más oscuro y el drop explota', () => {
   const { log, parts, beat } = run(140);
   const br = parts.filter((p) => p.name === 'break')[1], drop = parts.filter((p) => p.name === 'drop')[1];

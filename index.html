@@ -12,6 +12,7 @@
   <nav id="tabs" role="tablist">
     <button role="tab" data-tab="visuales">Visuales</button>
     <button role="tab" data-tab="luces">Luces</button>
+    <button role="tab" data-tab="catalogo">Catálogo</button>
     <button role="tab" data-tab="config">Audio y DMX</button>
   </nav>
   <div class="status">
@@ -24,6 +25,10 @@
 <main>
 <section id="tab-luces" class="tab">
   <div class="col-main">
+    <div class="chips views" id="views">
+      <button data-view="equipo">Equipo</button>
+      <button data-view="escenario">Escenario (detrás del DJ)</button>
+    </div>
     <div class="stage">
       <canvas id="emu" aria-label="Emulador de la luz"></canvas>
       <div class="hud">
@@ -33,6 +38,15 @@
         <span id="styleNow" class="chip soft"></span>
       </div>
       <div id="flags" class="flags"></div>
+    </div>
+    <div class="panel" id="stagePanel" hidden>
+      <div class="panel-head"><h2>Efectos en el escenario</h2><div class="chips" id="cameras"></div></div>
+      <div class="chips" id="stageFx"></div>
+      <p class="hint" id="stageDesc"></p>
+      <h2>Lanzar a mano (16 golpes) <span id="sceneNow" class="chip soft"></span></h2>
+      <div class="chips" id="liveScenes"></div>
+      <label class="hint"><input type="checkbox" id="stageFlip"> Quedó montada al revés (lo que debe abrir hacia arriba abre hacia abajo)</label>
+      <p class="hint">A la altura de la cabeza los láseres dan en los ojos del DJ y del público, así que estos efectos los dejan apagados.</p>
     </div>
     <canvas id="timeline" aria-label="Lo que ha pasado en los últimos 3 minutos"></canvas>
     <div class="legend" id="legend"></div>
@@ -113,6 +127,16 @@
     <h2>Visuales</h2>
     <p>Las visuales se suman aquí en la etapa 3, usando el mismo análisis de audio que las luces. Mientras tanto siguen funcionando igual en su app de siempre.</p>
   </div>
+</section>
+
+<section id="tab-catalogo" class="tab">
+  <div class="col-preview">
+    <canvas id="catEmu" aria-label="Vista previa de la escena"></canvas>
+    <p class="hint">Sonando ahora: <b id="catNow"></b></p>
+    <p class="hint">«Probar» deja la escena puesta (también en la luz, si está conectada) hasta que la sueltes o cambies de pestaña. Con música se ve con el ritmo y los colores del tema.</p>
+    <p class="hint">En vivo entran las escenas que tengan un momento marcado: más estrellas salen más seguido. Para usarlas, en Luces → Escenario elige «Catálogo (en vivo)».</p>
+  </div>
+  <div id="catalog"></div>
 </section>
 
 <section id="tab-config" class="tab">

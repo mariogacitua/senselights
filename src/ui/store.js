@@ -1,7 +1,7 @@
 // Guardado en el navegador y archivo para llevarlo a otro computador.
 const KEY = 'senselights-v1';
-const DEFAULTS = () => ({ live: {}, device: null, scenes: [], flashes: true, address: 1, visuals: null });
-const PERSIST = ['style', 'palette', 'master', 'moveSpeed', 'strobeSpeed', 'lead', 'panHome', 'mode'];
+const DEFAULTS = () => ({ live: {}, device: null, scenes: [], catalog: {}, flashes: true, address: 1, visuals: null });
+const PERSIST = ['style', 'palette', 'master', 'moveSpeed', 'strobeSpeed', 'lead', 'panHome', 'mode', 'stage', 'stageFlip', 'view', 'camera'];
 
 export function load() {
   try { return { ...DEFAULTS(), ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { return DEFAULTS(); }
@@ -27,7 +27,8 @@ export function parseImport(text, current) {
   if (d?.app === 'senselights' && d.state) {
     const s = { ...current, ...d.state };
     s.scenes = (Array.isArray(s.scenes) ? s.scenes : []).filter(validScene);
-    s.live = Object.fromEntries(Object.entries(s.live ?? {}).filter(([k, v]) => PERSIST.includes(k) && (typeof v === 'number' ? Number.isFinite(v) : typeof v === 'string')));
+    s.catalog = Object.fromEntries(Object.entries(s.catalog ?? {}).filter(([, v]) => Number.isInteger(v?.stars) && v.stars >= 1 && v.stars <= 5 && Array.isArray(v.moments) && v.moments.every((m) => typeof m === 'string')));
+    s.live = Object.fromEntries(Object.entries(s.live ?? {}).filter(([k, v]) => PERSIST.includes(k) && (typeof v === 'number' ? Number.isFinite(v) : typeof v === 'string' || typeof v === 'boolean')));
     return { state: s, kind: 'senselights' };
   }
   if (d?.app === 'd3lahz-vj' && Array.isArray(d.tracks)) return { state: { ...current, visuals: d }, kind: 'visuales' };

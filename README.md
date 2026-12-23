@@ -15,6 +15,9 @@ Teclas en la pestaña Luces: `S` estrobo (mantener) · `B` blackout · `C` conge
 - [ ] Enttec DMX USB Pro / Open DMX por USB.
 - [ ] Etapa 3: visuales en la misma página.
 
+## Catálogo de escenas
+Cada escena es una combinación fija de movimiento, luz y estrobo, con los momentos en que puede entrar (groove, break, drop…). En **Luces → Escenario → Catálogo (en vivo)** la app elige al azar entre las del momento: las de más estrellas salen más y no repite la anterior. Las estrellas y momentos se ajustan en la pestaña **Catálogo**. Pensado para la luz en trípode detrás del DJ, en 31CH y con los láseres apagados; falta probarlo con la luz montada.
+
 ## La luz, medida
 - **31CH, canal 3:** solo en 0 obedecen las cabezas por separado; desde 1, las seis siguen al canal 3.
 - **Cabezas:** Y1-Y3 son la columna derecha de atrás al frente; Y4-Y6 la izquierda del frente hacia atrás. El frente es el lado de la pantalla.
