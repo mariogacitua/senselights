@@ -216,7 +216,8 @@ export class Engine {
     this.panPhase += (dPos * speed) / period;
     const beatsPerSec = bpm / 60;
     // los motores no pueden más: el giro completo toma varios segundos
-    const maxAmp = (255 * (period / beatsPerSec / speed)) / 6;
+    // (medido: ~360°/s; dejando margen, unos 35 pasos de amplitud por segundo de ciclo)
+    const maxAmp = 35 * (period / beatsPerSec / speed);
     amp = Math.min(amp, maxAmp);
     let pan = this.live.panHome;
     const ph = frac(this.panPhase);
@@ -224,7 +225,7 @@ export class Engine {
     else if (move === 'martillo') pan += amp * (ph < 0.5 ? 4 * ph - 1 : 3 - 4 * ph);
     else if (move === 'paso') pan += amp * [-1, 0.4, -0.3, 1][Math.floor(frac(this.panPhase / 2) * 4)];
 
-    // efecto 255 de las tiras necesita velocidad 190 (calibrado)
+    // efecto 255 de los aros necesita velocidad 190 (calibrado)
     const stripSpeed = stripFx === 255 ? 190 : S.name === 'break' ? 120 : byte(150 + (bpm - 120) * 1.2);
 
     // cabezas (solo en 31 canales): el mismo patrón, pero un ciclo cada 8 golpes

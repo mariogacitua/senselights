@@ -9,8 +9,9 @@ Para probar sin conectar nada: **Tema de prueba** o **Abrir un tema…**.
 Teclas en la pestaña Luces: `S` estrobo (mantener) · `B` blackout · `C` congelar · `T` tap · `N` tema nuevo · `D` drop · `1`–`5` estilos.
 
 ## Estado
-- [x] Etapa 1: audio, motor de luces, emulador (17 canales), controles en vivo.
-- [x] Salida real por RY-AI2 (Bluetooth), modos 17 y 31 canales, calibración con cámara. **Sin probar aún con la luz.**
+- [x] Etapa 1: audio, motor de luces, emulador, controles en vivo.
+- [x] Modo de 17 canales medido con la cámara: forma de la luz, motores, 12 efectos de movimiento, 30 efectos de aros, colores, estrobo y dimmer.
+- [x] Salida real por RY-AI2 (Bluetooth), modos 17 y 31 canales. **La salida desde la app aún no se prueba con la luz** (las tramas son las mismas que sí funcionan desde Python).
 - [ ] Enttec DMX USB Pro / Open DMX por USB.
 - [ ] Etapa 3: visuales en la misma página.
 
@@ -18,8 +19,10 @@ Teclas en la pestaña Luces: `S` estrobo (mantener) · `B` blackout · `C` conge
 Abriendo la app desde este computador, el video de cada secuencia queda en `referencia/` (desde la web publicada se descarga).
 
 ## Límites conocidos
-- El modo de 31 canales sigue el manual; falta confirmarlo con la luz.
-- El emulador es una aproximación: posiciones según el manual; velocidades de motor y varios efectos sin calibrar.
+- El modo de 31 canales sigue el manual; falta medirlo con la luz.
+- Los efectos de aros del emulador reproducen unos 4 segundos reales de cada uno, en bucle; los más largos no se ven completos.
+- Los efectos de movimiento son un ajuste a lo medido (ritmo, orden entre cabezas y recorrido), no cuadro por cuadro. Se midieron con velocidad XY en 0.
+- Los láseres no se filmaron (para no dañar la cámara): su dibujo es ilustrativo. Tampoco está confirmado hacia qué lado gira el canal 1.
 - No adivina el futuro: un drop se reconoce cuando vuelve el bombo.
 - En una mezcla, un tema nuevo solo se detecta por silencio o cambio de tempo; para lo demás está el botón.
 

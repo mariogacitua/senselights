@@ -32,7 +32,7 @@ function colores() {
   const s = [];
   const dark = (o) => { o[C.beam + 3] = 0; };
   ['rojo', 'verde', 'azul', 'blanco'].forEach((n, j) => s.push(step(`Focos ${n}`, 2, (o) => { dark(o); o[C.beam + j] = 255; })));
-  ['rojo', 'verde', 'azul'].forEach((n, j) => s.push(step(`Tiras ${n}`, 2, (o) => { dark(o); o[C.strip + j] = 255; })));
+  ['rojo', 'verde', 'azul'].forEach((n, j) => s.push(step(`Aros ${n}`, 2, (o) => { dark(o); o[C.strip + j] = 255; })));
   ['rojo', 'verde', 'azul', 'blanco'].forEach((n, j) => s.push(step(`Bola ${n}`, 2, (o) => { dark(o); o[C.ball + j] = 255; })));
   for (const [n, at] of [['Láser rojo', C.laserR], ['Láser verde', C.laserG], ['Luz dorada', C.gold]]) {
     for (const v of [100, 255]) s.push(step(`${n} ${v}`, 2.5, (o) => { dark(o); o[at] = v; }));
@@ -41,15 +41,15 @@ function colores() {
   for (const v of [5, 128, 255]) s.push(step(`Estrobo ${v}`, 3, (o) => { o[C.strobe] = v; }));
   for (let k = 0; k < 30; k++) {
     const v = 5 + Math.round(((k + 0.5) * 250) / 30);
-    s.push(step(`Efecto de tiras ${v}`, 6, (o) => { dark(o); set(o, C.strip, 255, 0, 0); o[C.stripFx] = v; o[C.stripSpeed] = 150; }));
+    s.push(step(`Efecto de aros ${v}`, 6, (o) => { dark(o); set(o, C.strip, 255, 0, 0); o[C.stripFx] = v; o[C.stripSpeed] = 150; }));
   }
-  s.push(step('Fondo de tiras azul', 5, (o) => { dark(o); set(o, C.strip, 255, 0, 0); o[C.stripFx] = 9; o[C.stripSpeed] = 150; o[C.stripBg] = 40; }));
+  s.push(step('Fondo de aros azul', 5, (o) => { dark(o); set(o, C.strip, 255, 0, 0); o[C.stripFx] = 9; o[C.stripSpeed] = 150; o[C.stripBg] = 40; }));
   return s;
 }
 
 export const SEQUENCES = {
   movimiento: { name: 'Video 1 · movimiento', steps: movimiento() },
-  colores: { name: 'Video 2 · colores y tiras', steps: colores() },
+  colores: { name: 'Video 2 · colores y aros', steps: colores() },
 };
 
 // tres destellos dorados marcan el comienzo, para sincronizar el video

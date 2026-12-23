@@ -1,7 +1,8 @@
-// Dibujo de la luz a partir de los mismos 17 bytes que recibe la real.
-// Las posiciones salen del dibujo del manual; las velocidades de motor y varios efectos son aproximados.
-import { stripEffectOf } from '../fixture/piratesix.js';
-import { HEADS, headAngle, hash } from '../fixture/movimientos.js';
+// Dibujo de la luz a partir de los mismos bytes que recibe la real. Forma, velocidades, estrobo,
+// efectos de movimiento y patrones de los aros salen de filmar el equipo; se ve como desde el frente.
+import { stripIndex } from '../fixture/piratesix.js';
+import { RING_PATTERNS, PATTERN_FPS, SECTORS } from '../fixture/patrones-aros.js';
+import { HEADS, PATTERNS, headAngle, hash } from '../fixture/movimientos.js';
 
 const TAU = Math.PI * 2;
 const frac = (v) => v - Math.floor(v);
@@ -9,45 +10,47 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${clamp(a, 0, 1)})`;
 const WHITE = [255, 255, 255], AMBER = [255, 176, 40], OFF = [0, 0, 0];
 const PALETTE_CYCLE = [[255, 30, 30], [30, 255, 60], [40, 80, 255], [255, 210, 30], [255, 30, 220], [30, 220, 255]];
+const PAN_FRONT = (128 / 255) * 540; // con este giro las dos columnas quedan de frente
 
-const LEDS = 8, RING = LEDS * 6;
+// estrobo: [valor del canal, destellos por segundo] medidos
+const STROBE = [[5, 0.53], [60, 1.36], [130, 4.3], [200, 10], [255, 10.5]];
+export function strobeHz(v) {
+  if (v < 5) return 0;
+  const j = STROBE.findIndex((p) => p[0] >= v);
+  if (j <= 0) return STROBE[0][1];
+  const [a, fa] = STROBE[j - 1], [b, fb] = STROBE[j];
+  return fa + ((fb - fa) * (v - a)) / (b - a);
+}
+/** Velocidad de los aros respecto de la grabada (canal 11 = 170). */
+export const ringRate = (v) => Math.exp((v - 170) / 72);
 
-/** Brillo (0..1) y color propio opcional de cada LED de las tiras. */
-function stripLed(fx, pos, t, rate) {
-  const strip = Math.floor(pos / LEDS), inStrip = pos % LEDS;
-  const run = t * rate * 14;
-  const tail = (head, len = 10) => Math.max(0, 1 - ((head - pos + RING * 4) % RING) / len);
-  const bounce = (x) => { const u = frac(x / (2 * RING)) * 2; return (u < 1 ? u : 2 - u) * (RING - 1); };
-  const near = (p, len = 8) => Math.max(0, 1 - Math.abs(p - pos) / len);
-  switch (fx) {
-    case 'gusano': return [tail(run % RING)];
-    case 'vaiven': return [near(bounce(run))];
-    case 'vaiven2': return [Math.max(near(bounce(run)), near(RING - 1 - bounce(run)))];
-    case 'persigue': return [Math.max(tail(run % RING), tail((run + RING / 2) % RING))];
-    case 'una': return [strip === Math.floor(run / LEDS) % 6 ? 1 : 0];
-    case 'pares': return [strip % 3 === Math.floor(run / LEDS) % 3 ? 1 : 0];
-    case 'fifo': { const s = Math.floor(run / LEDS) % 12; return [s < 6 ? (strip <= s ? 1 : 0) : (strip > s - 6 ? 1 : 0)]; }
-    case 'carga': return [pos <= run % (RING + 8) ? 1 : 0];
-    case 'anillo': return [Math.abs(inStrip - 3.5) <= (run / 3) % 5 ? 1 : 0];
-    case 'respira': return [(inStrip + 0.5) / LEDS <= 0.5 - 0.5 * Math.cos(t * rate * 2.5) ? 1 : 0];
-    case 'hard': return [(strip + Math.floor(t * rate * 6)) % 2 ? 1 : 0.05];
-    case 'hipno': return [(0.5 + 0.5 * Math.sin(pos * 0.55 - t * rate * 7)) ** 3];
-    case 'propios': return [1, [[30, 255, 60], [255, 210, 30], [255, 30, 30]][Math.floor((pos + run) / LEDS) % 3]];
-    case 'base': return [1, PALETTE_CYCLE[Math.floor(t * rate * 1.5) % PALETTE_CYCLE.length]];
-    case 'pulsos': return [(0.5 + 0.5 * Math.cos(t * rate * 6)) ** 2, Math.floor(t * rate * 6 / TAU + 0.5) % 2 ? [30, 220, 255] : [255, 30, 30]];
-    case 'resp-color': return [0.5 - 0.5 * Math.cos(t * rate * 2), PALETTE_CYCLE[Math.floor(t * rate / Math.PI) % PALETTE_CYCLE.length]];
-    case 'azar': { const k = Math.floor(t * rate * 5); return [hash(pos + k * 31) > 0.55 ? 1 : 0, PALETTE_CYCLE[Math.floor(hash(strip + k * 7) * 6)]]; }
-    default: return [0];
-  }
+const decoded = [];
+const bytes = (k) => (decoded[k] ??= Uint8Array.from(atob(RING_PATTERNS[k].data), (c) => c.charCodeAt(0)));
+
+/** Color de cada sector de los 6 aros: [rgb, brillo 0..1] o null si está apagado. */
+export function ringColors(stripFx, time, color, bg) {
+  const k = stripIndex(stripFx);
+  if (k === null) return Array.from({ length: 6 * SECTORS }, () => (color ? [color, 1] : null));
+  const p = RING_PATTERNS[k], data = bytes(k), at = (Math.floor(time * PATTERN_FPS) % p.n) * 6 * SECTORS;
+  return Array.from({ length: 6 * SECTORS }, (_, i) => {
+    if (p.own) {
+      const c = [data[(at + i) * 3], data[(at + i) * 3 + 1], data[(at + i) * 3 + 2]], m = Math.max(...c);
+      return m > 25 ? [c.map((x) => Math.round((x * 255) / m)), m / 255] : null;
+    }
+    const level = data[at + i] / 255;
+    if (color && level > 0.12) return [color, level];
+    return bg ? [bg, 0.8] : null;
+  });
 }
 
 export class Emulator {
   constructor(canvas) {
     this.canvas = canvas;
     this.g = canvas.getContext('2d');
-    this.pan = 0;                       // grados reales (el motor tarda en llegar)
+    this.pan = 0;                       // grados desde el frente (el motor tarda en llegar)
     this.tilts = [0, 0, 0, 0, 0, 0];
     this.t = 0;
+    this.ringTime = 0;
     this.phase = 0;
     this.flashes = true;                // dibujar el estrobo en pantalla
   }
@@ -60,14 +63,17 @@ export class Emulator {
 
   step(s, dt) {
     this.t += dt;
-    const slow = 1 - 0.9 * (s.speed / 255);
+    this.ringTime += dt * ringRate(s.stripSpeed);
+    // motores medidos: giro ~360°/s e inclinación ~220°/s con velocidad XY en 0; más alto = más lento
+    const slow = 1 / (1 + s.speed / 64);
     const approach = (cur, goal, speed) => cur + clamp(goal - cur, -speed * dt, speed * dt);
-    this.pan = approach(this.pan, (s.pan / 255) * 540 - 270, 220 * slow);
+    this.pan = approach(this.pan, (s.pan / 255) * 540 - PAN_FRONT, 360 * slow);
+    const pattern = PATTERNS[s.effect];
     for (const h of HEADS) {
-      const goal = s.heads ? s.heads[h.i] : headAngle(h, s.effect, s.base, this.t * 0.45);
-      this.tilts[h.i] = approach(this.tilts[h.i], goal, 240 * slow);
+      const goal = s.heads ? s.heads[h.i] : headAngle(h, s.effect, s.base, pattern ? this.t / pattern.period : 0);
+      this.tilts[h.i] = approach(this.tilts[h.i], goal, 220 * slow);
     }
-    this.phase = s.strobe >= 5 ? this.phase + dt * (1.5 + 14 * ((s.strobe - 5) / 250)) : 0;
+    this.phase = s.strobe >= 5 ? this.phase + dt * strobeHz(s.strobe) : 0;
   }
 
   /** `s` es el estado que entrega mode.decode(canales). */
@@ -75,14 +81,14 @@ export class Emulator {
     this.resize();
     this.step(s, dt);
     const g = this.g, W = this.canvas.width, H = this.canvas.height;
-    const S = Math.min(W / 7.4, H / 5.6);
-    const yaw = (this.pan * Math.PI) / 180 + 0.35, elev = 0.42;
-    // proyección: giro alrededor del eje vertical y cámara un poco desde arriba
+    const S = Math.min(W / 5.4, H / 4.7);
+    const yaw = (this.pan * Math.PI) / 180, elev = 0.55;
+    // proyección: giro alrededor del eje vertical y cámara al frente, un poco desde arriba (+z es hacia ti)
     const P = (x, y, z) => {
       const xr = x * Math.cos(yaw) + z * Math.sin(yaw), zr = -x * Math.sin(yaw) + z * Math.cos(yaw);
       const yc = y * Math.cos(elev) - zr * Math.sin(elev), depth = y * Math.sin(elev) + zr * Math.cos(elev);
       const k = 9 / (9 - depth);
-      return { x: W / 2 + xr * S * k, y: H * 0.76 - yc * S * k, k, depth };
+      return { x: W / 2 + xr * S * k, y: H * 0.72 - yc * S * k, k, depth };
     };
     const poly = (pts, fill) => { g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y))); g.closePath(); g.fillStyle = fill; g.fill(); };
     const glow = (p, r, color, a) => {
@@ -92,9 +98,11 @@ export class Emulator {
       g.fillStyle = gr; g.beginPath(); g.arc(p.x, p.y, r, 0, TAU); g.fill();
     };
 
-    const gate = s.strobe >= 5 && this.flashes ? (frac(this.phase) < 0.35 ? 1 : 0) : 1;
+    const gate = s.strobe >= 5 && this.flashes ? (frac(this.phase) < Math.min(0.5, strobeHz(s.strobe) * 0.035) ? 1 : 0) : 1;
+    // el dimmer manda sobre todo: sin él no encienden ni los aros ni la bola ni la dorada
     const dim = (s.dim / 255) * gate;
     const beam = s.beam, rgb = s.beam ?? OFF;
+    const rings = ringColors(s.stripFx, this.ringTime, s.strip, s.stripBg);
 
     g.globalCompositeOperation = 'source-over';
     g.fillStyle = '#05060a'; g.fillRect(0, 0, W, H);
@@ -102,104 +110,99 @@ export class Emulator {
     if (beam && dim) glow({ x: W / 2, y: H * 0.8 }, W * 0.55, rgb, 0.14 * dim);
     g.globalCompositeOperation = 'source-over';
 
-    // base fija y plato que gira
+    // base fija (con la pantalla al frente) y plato que gira
     const ring = (y, r, n = 24) => Array.from({ length: n }, (_, i) => { const a = (i / n) * TAU - yaw; return P(r * Math.cos(a), y, r * Math.sin(a)); });
-    poly(ring(-0.85, 1.15), '#15171d'); poly(ring(-0.6, 1.05), '#1d2028');
-    poly([P(-1.45, -0.25, -1.5), P(1.45, -0.25, -1.5), P(1.45, -0.25, 1.5), P(-1.45, -0.25, 1.5)], '#181a21');
+    poly(ring(-0.85, 1.25), '#15171d'); poly(ring(-0.6, 1.15), '#1d2028');
+    poly([P(-1.35, -0.25, -1.4), P(1.35, -0.25, -1.4), P(1.35, -0.25, 1.4), P(-1.35, -0.25, 1.4)], '#181a21');
 
-    const dirs = HEADS.map((h) => { const a = (this.tilts[h.i] * Math.PI) / 180; return { x: 0, y: Math.cos(a), z: Math.sin(a) }; });
-    const heads = HEADS.map((h) => ({ h, d: dirs[h.i], p: P(h.x, 0.1, h.z) })).sort((a, b) => a.p.depth - b.p.depth);
+    const heads = HEADS.map((h) => ({ h, p: P(h.x, 0.1, h.z) })).sort((a, b) => a.p.depth - b.p.depth);
+    const eye = { y: Math.sin(elev), z: Math.cos(elev) };
 
-    for (const { h, d } of heads) {
-      // cabeza: hexágono orientado según la inclinación
-      const u = { x: 1, y: 0, z: 0 }, v = { x: 0, y: -d.z, z: d.y };
-      const face = (r, lift) => Array.from({ length: 6 }, (_, i) => {
-        const a = (i / 6) * TAU;
-        return P(h.x + d.x * lift + r * (Math.cos(a) * u.x + Math.sin(a) * v.x), 0.1 + d.y * lift + r * (Math.cos(a) * u.y + Math.sin(a) * v.y), h.z + d.z * lift + r * (Math.cos(a) * u.z + Math.sin(a) * v.z));
-      });
-      poly(face(0.44, 0), '#101217'); poly(face(0.42, 0.2), '#2a2e38');
-      const lens = P(h.x + d.x * 0.22, 0.1 + d.y * 0.22, h.z + d.z * 0.22);
-      poly(face(0.24, 0.22), beam && dim ? rgba(rgb, 0.35 + 0.65 * dim) : '#0b0c10');
+    const geo = heads.map(({ h }) => {
+      const a = (this.tilts[h.i] * Math.PI) / 180;
+      const d = { x: 0, y: Math.cos(a), z: -Math.sin(a) };
+      const vy = Math.sin(a), vz = Math.cos(a);
+      // punto de la cara del foco: ángulo, radio y altura sobre la cara
+      const at = (ang, r, lift) => P(h.x + d.x * lift + r * Math.cos(ang), 0.1 + d.y * lift + r * Math.sin(ang) * vy, h.z + d.z * lift + r * Math.sin(ang) * vz);
+      // ¿la cara mira hacia quien mira? (con la luz girada el giro también cuenta)
+      return { h, at, facing: d.y * eye.y + d.z * Math.cos(yaw) * eye.z, lens: at(0, 0, 0.22) };
+    });
 
-      if (beam && dim > 0.01) {
-        g.globalCompositeOperation = 'lighter';
-        const len = 3.6;
-        const end = P(h.x + d.x * len, 0.1 + d.y * len, h.z + d.z * len);
+    // primero los haces (en el humo) y encima las cabezas, para que no tapen los aros
+    if (beam && dim > 0.01) {
+      g.globalCompositeOperation = 'lighter';
+      for (const { at, facing, lens } of geo) {
+        const end = at(0, 0, 3.2);
         const dx = end.x - lens.x, dy = end.y - lens.y, m = Math.hypot(dx, dy) || 1;
-        const nx = -dy / m, ny = dx / m, w0 = 0.13 * S * lens.k, w1 = 0.5 * S * end.k;
+        const nx = -dy / m, ny = dx / m, w0 = 0.13 * S * lens.k, w1 = 0.45 * S * end.k;
         const gr = g.createLinearGradient(lens.x, lens.y, end.x, end.y);
-        gr.addColorStop(0, rgba(rgb, 0.55 * dim)); gr.addColorStop(1, rgba(rgb, 0));
+        gr.addColorStop(0, rgba(rgb, 0.4 * dim)); gr.addColorStop(1, rgba(rgb, 0));
         poly([{ x: lens.x + nx * w0, y: lens.y + ny * w0 }, { x: end.x + nx * w1, y: end.y + ny * w1 }, { x: end.x - nx * w1, y: end.y - ny * w1 }, { x: lens.x - nx * w0, y: lens.y - ny * w0 }], gr);
-        glow(lens, 0.5 * S * lens.k, rgb, 0.8 * dim);
-        glow(lens, 0.16 * S * lens.k, WHITE, 0.6 * dim);
-        g.globalCompositeOperation = 'source-over';
+        glow(lens, 0.45 * S * lens.k, rgb, (0.2 + 0.4 * clamp(facing, 0, 1)) * dim);
       }
-      this.drawStrip(s, h, P, S, gate);
+      g.globalCompositeOperation = 'source-over';
     }
 
-    this.drawCenter(s, P, S, glow, poly, gate);
+    for (const { h, at, facing, lens } of geo) {
+      const face = (r, lift) => Array.from({ length: 6 }, (_, i) => at((i / 6) * TAU, r, lift));
+      poly(face(0.44, 0), '#101217'); poly(face(0.44, 0.2), '#262a33');
+      if (facing > 0) {
+        poly(face(0.24, 0.22), beam && dim ? rgba(rgb, 0.35 + 0.65 * dim) : '#0b0c10');
+        if (beam && dim) { g.globalCompositeOperation = 'lighter'; glow(lens, 0.16 * S * lens.k, WHITE, 0.7 * facing * dim); g.globalCompositeOperation = 'source-over'; }
+      }
+      this.drawRing(rings, h.i, at, S * lens.k, facing > -0.05, dim);
+    }
+
+    this.drawCenter(s, P, S, glow, poly, dim);
     g.globalCompositeOperation = 'source-over';
   }
 
-  drawStrip(s, head, P, S, gate) {
-    const g = this.g, fx = stripEffectOf(s.stripFx)?.[1], color = s.strip, bg = s.stripBg;
-    const rate = 0.35 + (s.stripSpeed / 255) * 1.4;
-    const dim = s.dim / 255;
-    for (let j = 0; j < LEDS; j++) {
-      const along = (j + 0.5) / LEDS - 0.5;
-      // el recorrido avanza por un lado y vuelve por el otro
-      const z = head.z - head.side * along * 0.78;
-      const p = P(head.side * 1.45, -0.18, z);
-      const [level, own] = color || fx ? (fx ? stripLed(fx, head.i * LEDS + j, this.t, rate) : [1]) : [0];
-      const a = level * gate * (dim ? 0.3 + 0.7 * dim : 0);
-      const c = own ?? color ?? OFF;
-      g.globalCompositeOperation = 'source-over';
-      g.fillStyle = '#23262e';
-      g.beginPath(); g.arc(p.x, p.y, 0.055 * S * p.k, 0, TAU); g.fill();
+  /** El aro de LEDs alrededor del foco. */
+  drawRing(rings, head, at, scale, visible, dim) {
+    const g = this.g;
+    g.lineCap = 'round';
+    for (let b = 0; b < SECTORS; b++) {
+      const from = (b / SECTORS) * TAU, to = ((b + 1) / SECTORS) * TAU;
+      const p = at(from, 0.36, 0.23), q = at(to, 0.36, 0.23);
+      const line = (color, width) => { g.strokeStyle = color; g.lineWidth = width; g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(q.x, q.y); g.stroke(); };
+      if (visible) line('#3a3e49', 0.07 * scale);
+      const led = rings[head * SECTORS + b];
+      const a = led && visible ? led[1] * dim : 0;
+      if (a <= 0.01) continue;
       g.globalCompositeOperation = 'lighter';
-      if (bg && a < 0.1 && dim) {
-        g.fillStyle = rgba([255 - bg[0], 255 - bg[1], 255 - bg[2]], 0.25 * dim * gate);
-        g.beginPath(); g.arc(p.x, p.y, 0.05 * S * p.k, 0, TAU); g.fill();
-      }
-      if (a > 0.01 && (color || own)) {
-        g.fillStyle = rgba(c, a);
-        g.beginPath(); g.arc(p.x, p.y, 0.075 * S * p.k, 0, TAU); g.fill();
-        g.fillStyle = rgba(c, 0.18 * a);
-        g.beginPath(); g.arc(p.x, p.y, 0.16 * S * p.k, 0, TAU); g.fill();
-      }
+      line(rgba(led[0], a), 0.085 * scale);
+      line(rgba(led[0], 0.18 * a), 0.2 * scale);
       g.globalCompositeOperation = 'source-over';
     }
   }
 
-  drawCenter(s, P, S, glow, poly, gate) {
+  drawCenter(s, P, S, glow, poly, dim) {
     const g = this.g;
-    poly([P(-0.3, 0.02, -1.45), P(0.3, 0.02, -1.45), P(0.3, 0.02, 1.45), P(-0.3, 0.02, 1.45)], '#20232c');
-    // barras doradas en las dos puntas
-    const gold = (s.gold / 255) * gate, ball = s.ball;
-    for (const z of [-1.18, 1.18]) {
-      poly([P(-0.14, 0.04, z - 0.26), P(0.14, 0.04, z - 0.26), P(0.14, 0.04, z + 0.26), P(-0.14, 0.04, z + 0.26)], gold ? rgba(AMBER, 0.3 + 0.7 * gold) : '#3a2f18');
-      if (gold) { g.globalCompositeOperation = 'lighter'; glow(P(0, 0.2, z), 1.1 * S, AMBER, 0.75 * gold); g.globalCompositeOperation = 'source-over'; }
+    poly([P(-0.32, 0.12, -1.5), P(0.32, 0.12, -1.5), P(0.32, 0.12, 1.5), P(-0.32, 0.12, 1.5)], '#2b2f3a');
+    // columna central, de atrás hacia el frente: lámpara dorada, bola mágica, láseres, lámpara dorada
+    const gold = (s.gold / 255) * dim, ball = s.ball;
+    for (const z of [-1.35, 0.85]) {
+      poly([P(-0.13, 0.14, z - 0.22), P(0.13, 0.14, z - 0.22), P(0.13, 0.14, z + 0.22), P(-0.13, 0.14, z + 0.22)], gold ? rgba(AMBER, 0.3 + 0.7 * gold) : '#4a3a1c');
+      if (gold) { g.globalCompositeOperation = 'lighter'; glow(P(0, 0.25, z), 1.0 * S, AMBER, 0.75 * gold); g.globalCompositeOperation = 'source-over'; }
     }
-    // bola mágica
-    const c = P(0, 0.45, 0), r = 0.27 * S * c.k;
+    const c = P(0, 0.25, -0.15), r = 0.27 * S * c.k;
     g.fillStyle = '#14161c'; g.beginPath(); g.arc(c.x, c.y, r, 0, TAU); g.fill();
-    const level = (s.dim / 255) * gate;
-    if (ball && level) {
+    if (ball && dim) {
       g.globalCompositeOperation = 'lighter';
-      glow(c, r * 2.6, ball, 0.45 * level);
+      glow(c, r * 2.6, ball, 0.45 * dim);
       for (let i = 0; i < 26; i++) {
         const a = hash(i) * TAU + this.t * 1.6, q = Math.sqrt(hash(i + 3)) * r * 0.92;
         const col = s.ballMix ? PALETTE_CYCLE[i % 4] : ball;
-        g.fillStyle = rgba(col, level);
+        g.fillStyle = rgba(col, dim);
         g.beginPath(); g.arc(c.x + Math.cos(a) * q, c.y + Math.sin(a) * q * 0.9, r * 0.085, 0, TAU); g.fill();
       }
       g.globalCompositeOperation = 'source-over';
     }
-    // láseres
+    // láseres (sin filmar, para no dañar la cámara: el dibujo es ilustrativo)
     g.globalCompositeOperation = 'lighter';
-    for (const [value, color, z, seed] of [[s.laserR, [255, 20, 20], -0.52, 1], [s.laserG, [20, 255, 60], 0.52, 41]]) {
+    for (const [value, color, z, seed] of [[s.laserR, [255, 20, 20], 0.05, 1], [s.laserG, [20, 255, 60], 0.35, 41]]) {
       if (!value) continue;
-      const from = P(0, 0.12, z);
+      const from = P(0, 0.2, z);
       for (let i = 0; i < 8; i++) {
         const a = (hash(seed + i) - 0.5) * 2.2 + 0.12 * Math.sin(this.t * 1.3 + i);
         const b = (hash(seed + i + 17) - 0.5) * 1.8;
